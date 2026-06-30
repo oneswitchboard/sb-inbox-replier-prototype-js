@@ -1,6 +1,6 @@
 # Switchboard Inbox Replier — Prototype (JavaScript)
 
-An open-source prototype for AI-assisted SMS replies on Switchboard. Fork it, customize it, make it yours.
+An open-source prototype for AI-assisted SMS replies on Switchboard. Fork it, customize the reply rules, and deploy it.
 
 ```
 Switchboard webhook → Express → compliance drop → AI draft
@@ -17,13 +17,7 @@ Switchboard webhook → Express → compliance drop → AI draft
 4. The draft appears in your Slack channel with **Approve**, **Edit**, and **Ignore** buttons
 5. You tap Approve → the reply sends. That's it.
 
-## Getting started
-
-We recommend **[deploying to the cloud](docs/deploy.md)** for the easiest setup — no local install, no ngrok. The deploy guide covers Render (recommended), Vercel, and Cloudflare Workers.
-
-If you'd prefer to run locally for development or testing, follow the local setup below.
-
-## Local setup
+## Quick start
 
 ### Prerequisites
 
@@ -111,8 +105,6 @@ ngrok http 8080
 ngrok http --domain=your-static-domain.ngrok-free.app 8080
 ```
 
-> **Note:** ngrok is for local development and testing only. For long-term use, [deploy to Render](docs/deploy.md) instead.
-
 ### 5. Configure Switchboard inbound webhook
 
 In Switchboard, set your inbound message webhook to:
@@ -128,20 +120,19 @@ In Switchboard, set your inbound message webhook to:
 
 ## Customizing reply rules
 
-Edit `reply_rules.md` in the project root to control the bot's persona, tone, and guardrails. This is where you tell the AI who it is, what facts it can share, and what's off-limits.
+**This is the most important thing to configure.** Edit `reply_rules.md` in the project root to control the bot's persona, tone, and guardrails. This is where you tell the AI who it is, what facts it can share, and what's off-limits.
 
 See the [Reply Rules Guide](docs/reply-rules-guide.md) for a full walkthrough and examples.
+
+## Deploying to the cloud
+
+Once you're happy with how the bot behaves locally, deploy to get a stable URL without ngrok. See [Deploying to the Cloud](docs/deploy.md) — Render is the recommended starting point (no code changes needed).
 
 ## Running tests
 
 ```bash
 npm test
 ```
-
-## Approval surfaces
-
-- **Slack:** inline buttons on each draft — Approve, Edit (opens a thread for replacement text), Ignore
-- **HTTP API:** `GET /pending`, `POST /approve/{id}`, `POST /edit/{id}` `{ "text": ... }`, `POST /ignore/{id}`
 
 ## Project layout
 
@@ -159,16 +150,5 @@ npm test
 ## Docs
 
 - [Deploying to the Cloud](docs/deploy.md) — Render (recommended), Vercel, or Cloudflare Workers
-- [Local Development](docs/quickstart.md) — run on your machine with ngrok (for testing & development)
 - [Reply Rules Guide](docs/reply-rules-guide.md) — how to customize the bot's behavior
 - [FAQ & Troubleshooting](docs/faq.md) — common issues and answers
-- [Redis Debouncing](docs/redis-debounce.md) — optional burst coalescing for multi-worker / serverless deploys
-
-## Making it your own
-
-This is a starting point. Some ideas for what to build on top:
-
-- **Different approval surfaces** — swap Slack for Teams, Discord, email, or a custom web UI
-- **Multiple phone numbers** — route different numbers to different rules or channels
-- **Burst debouncing** — add [Redis-based debouncing](docs/redis-debounce.md) to coalesce rapid-fire messages from the same sender
-- **Production hardening** — Postgres instead of SQLite, retry logic on sends

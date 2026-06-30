@@ -1,6 +1,11 @@
 /**
- * End-to-end gate tests.
+ * End-to-end gate tests — spin up the Express server against a temp SQLite DB,
+ * POST fake webhook payloads, and verify the full pipeline: inbound → draft →
+ * pending store → approve/edit/ignore endpoints.
  *
+ * Run with:
+ *   npm test
+ * or directly:
  *   DB_URL=sqlite:///test_pending.db node --test tests/test_pipeline.js
  */
 import { describe, it, before, after } from "node:test";
