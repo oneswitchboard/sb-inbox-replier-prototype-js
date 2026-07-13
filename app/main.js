@@ -5,6 +5,7 @@ import * as store from "./store.js";
 import * as switchboard from "./switchboard.js";
 import * as drafting from "./drafting.js";
 import * as approval from "./approval.js";
+import { createDebouncer } from "./debounce.js";
 
 const OPT_OUT_WORDS = new Set([
   "STOP",
@@ -46,6 +47,10 @@ async function handleInbound(sender, toNumber, text) {
   await approval.push(row);
 }
 
+// Coalesces rapid-fire messages from the same sender into one draft when
+// REDIS_URL is set; otherwise every inbound message drafts immediately.
+const debouncer = createDebouncer(handleInbound);
+
 function extract(data) {
   if (Array.isArray(data?.data)) {
     return data.data.map((d) => d.object ?? d);
@@ -75,7 +80,11 @@ app.post("/webhook", verifyBasicAuth, async (req, res) => {
     const toNumber = o.to_number ?? o.to ?? "";
     const text = o.text ?? o.body ?? o.message ?? "";
     if (!sender || !text) continue;
-    await handleInbound(sender, toNumber, text);
+    if (debouncer) {
+      await debouncer.add(sender, toNumber, text);
+    } else {
+      await handleInbound(sender, toNumber, text);
+    }
     buffered++;
   }
   res.json({ ok: true, buffered });

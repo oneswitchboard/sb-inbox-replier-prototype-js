@@ -19,9 +19,7 @@ Switchboard webhook → Express → compliance drop → AI draft
 
 ## Getting started
 
-We recommend **[deploying to the cloud](docs/deploy.md)** for the easiest setup — no local install, no ngrok. The deploy guide covers Render (recommended), Vercel, and Cloudflare Workers.
-
-If you'd prefer to run locally for development or testing, follow the local setup below.
+This prototype is designed to run locally on your own machine, using ngrok to expose it to Switchboard and Slack. Follow the setup below.
 
 ## Local setup
 
@@ -111,7 +109,7 @@ ngrok http 8080
 ngrok http --domain=your-static-domain.ngrok-free.app 8080
 ```
 
-> **Note:** ngrok is for local development and testing only. For long-term use, [deploy to Render](docs/deploy.md) instead.
+> **Note:** with a free static domain, your ngrok URL stays the same across restarts, but ngrok and the server both need to keep running on your machine for messages to be received.
 
 ### 5. Configure Switchboard inbound webhook
 
@@ -152,17 +150,17 @@ npm test
 | `app/switchboard.js` | Switchboard API client: fetch thread history + send replies |
 | `app/store.js` | SQLite pending store + audit trail (better-sqlite3) |
 | `app/approval.js` | Slack message builder + approval resolution |
+| `app/debounce.js` | Optional Redis-backed burst debouncing (active when `REDIS_URL` is set) |
 | `app/config.js` | Env-driven settings (dotenv) |
 | `reply_rules.md` | Your custom reply rules — persona, tone, facts, guardrails |
 | `tests/test_pipeline.js` | Automated gate tests |
 
 ## Docs
 
-- [Deploying to the Cloud](docs/deploy.md) — Render (recommended), Vercel, or Cloudflare Workers
-- [Local Development](docs/quickstart.md) — run on your machine with ngrok (for testing & development)
+- [Local Development](docs/quickstart.md) — step-by-step setup on your own machine with ngrok
 - [Reply Rules Guide](docs/reply-rules-guide.md) — how to customize the bot's behavior
 - [FAQ & Troubleshooting](docs/faq.md) — common issues and answers
-- [Redis Debouncing](docs/redis-debounce.md) — optional burst coalescing for multi-worker / serverless deploys
+- [Redis Debouncing](docs/redis-debounce.md) — optional burst coalescing, set `REDIS_URL` to enable
 
 ## Making it your own
 
@@ -170,5 +168,4 @@ This is a starting point. Some ideas for what to build on top:
 
 - **Different approval surfaces** — swap Slack for Teams, Discord, email, or a custom web UI
 - **Multiple phone numbers** — route different numbers to different rules or channels
-- **Burst debouncing** — add [Redis-based debouncing](docs/redis-debounce.md) to coalesce rapid-fire messages from the same sender
-- **Production hardening** — Postgres instead of SQLite, retry logic on sends
+- **Production hardening** — Postgres instead of SQLite, retry logic on sends, deploying somewhere it can run 24/7

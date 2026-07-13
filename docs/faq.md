@@ -42,7 +42,7 @@ Your server and Switchboard have different webhook credentials. Make sure the `W
 
 ### "Your request URL responded with an HTTP error" when setting up Slack events
 
-Your server needs to be running and reachable (either remotely or via ngrok) for Slack to verify the URL. Make sure both `bash run.sh` and `ngrok http 8080` (or your remote server, if you've deployed remotely) are running before entering the URL.
+Your server needs to be running and reachable via ngrok for Slack to verify the URL. Make sure both `bash run.sh` and `ngrok http 8080` are running before entering the URL.
 
 ### Draft never appears in Slack
 
@@ -112,13 +112,13 @@ Yes — all inbound messages route through the same server regardless of the `to
 
 ### What happens if the server crashes?
 
-- Pending drafts in SQLite survive a restart (unless you deployed remotely on Render — but if you used Postgres for the DB, it should still survive).
+- Pending drafts in SQLite survive a restart — the database file (`pending.db`) is on disk.
 - Any message that arrived during downtime won't have triggered a draft. Switchboard may retry the webhook depending on your configuration.
 ### Is this production-ready?
 
-It's a working prototype. For production, you'd want:
+It's a working prototype meant to run on your own machine. If you want to take it further, you'd want:
 - Retry logic and idempotency on sends
-- Postgres instead of SQLite (for durability on cloud hosts)
+- Postgres instead of SQLite, if you move it off your local machine
 - [Redis debouncing](redis-debounce.md) if you need burst coalescing
 - Rate limiting and cost metering
 - Proper logging and monitoring

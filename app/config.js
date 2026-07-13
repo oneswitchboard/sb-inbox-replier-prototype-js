@@ -28,4 +28,7 @@ export const settings = {
   slackChannelId: env("SLACK_CHANNEL_ID"),
 
   dbUrl: env("DB_URL", "sqlite:///pending.db"),
+
+  redisUrl: env("REDIS_URL"),
+  debounceSeconds: parseInt(env("DEBOUNCE_SECONDS", "30"), 10),
 };

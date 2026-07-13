@@ -1,6 +1,12 @@
 /**
- * End-to-end gate tests.
+ * End-to-end tests for the inbox auto-replier's webhook -> draft -> human
+ * approval gate: an inbound SMS webhook buffers a draft reply instead of
+ * sending it immediately, and a human must approve/ignore it via the
+ * /pending, /approve, /ignore endpoints. Also covers opt-out handling and
+ * superseding a stale draft when a newer message arrives from the same
+ * sender.
  *
+ * Run directly with:
  *   DB_URL=sqlite:///test_pending.db node --test tests/test_pipeline.js
  */
 import { describe, it, before, after } from "node:test";

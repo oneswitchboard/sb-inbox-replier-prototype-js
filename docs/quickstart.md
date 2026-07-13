@@ -1,8 +1,6 @@
 # Quick Start Guide (Local Development)
 
-Get the SMS reply desk running on your own machine in ~15 minutes. This guide uses ngrok to expose your local server so Switchboard and Slack can reach it — perfect for testing and development.
-
-For deploying to a cloud platform instead, see the [Deployment Guide](deploy.md).
+Get the SMS reply desk running on your own machine in ~15 minutes. This guide uses ngrok to expose your local server so Switchboard and Slack can reach it.
 
 ## What you'll need
 
@@ -98,7 +96,7 @@ You'll use your ngrok URL in three places:
 - Slack Event Subscriptions URL (step 3.5)
 - Switchboard webhook (step 5)
 
-> **Note:** ngrok is for local development and testing only — it requires your computer to be running. For long-term use, we recommend [deploying to Render](deploy.md) instead.
+> **Note:** ngrok and your server both need to keep running on your machine to receive messages.
 
 ### 5. Point Switchboard at your server
 
