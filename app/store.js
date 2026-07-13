@@ -24,6 +24,16 @@ export function initDb() {
       created_at TEXT DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now'))
     )
   `);
+
+  // CREATE TABLE IF NOT EXISTS is a no-op on a pre-existing pending.db from
+  // before these columns existed — add them if a prior version left them out.
+  const columns = new Set(db.prepare("PRAGMA table_info(pending)").all().map((c) => c.name));
+  if (!columns.has("slack_channel")) {
+    db.exec("ALTER TABLE pending ADD COLUMN slack_channel TEXT DEFAULT ''");
+  }
+  if (!columns.has("slack_ts")) {
+    db.exec("ALTER TABLE pending ADD COLUMN slack_ts TEXT DEFAULT ''");
+  }
 }
 
 // Debounces in the DB itself: if a still-pending draft from this sender was
