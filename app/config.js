@@ -27,7 +27,7 @@ export const settings = {
   slackBotToken: env("SLACK_BOT_TOKEN"),
   slackChannelId: env("SLACK_CHANNEL_ID"),
 
-  dbUrl: env("DB_URL", "sqlite:///pending.db"),
+  dbUrl: env("DB_URL"),
 
   debounceSeconds: parseFloat(env("DEBOUNCE_SECONDS", "30")),
 };

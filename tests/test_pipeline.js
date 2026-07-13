@@ -6,6 +6,10 @@
  * debounce-merging rapid messages from the same sender into one draft, and
  * superseding a stale draft once the debounce window has passed.
  *
+ * This branch's store.js talks to Postgres, so these tests need a reachable
+ * Postgres database — point TEST_DB_URL at one (a local `createdb
+ * reply_desk_test` works fine; defaults to that on localhost if unset).
+ *
  * Run with:
  *   npm test
  * or directly:
@@ -13,14 +17,14 @@
  */
 import { describe, it, before, after } from "node:test";
 import assert from "node:assert/strict";
-import { unlinkSync } from "node:fs";
+import pg from "pg";
 
 // Force safe values regardless of a developer's real .env, so tests never hit
 // a live Switchboard account or post real messages into a real Slack channel.
 // DEBOUNCE_SECONDS is pinned short so debounce-window tests stay fast. PORT=0
 // binds an OS-assigned free port so tests don't clash with a real dev server
 // already running on :8080.
-process.env.DB_URL = "sqlite:///test_pending.db";
+process.env.DB_URL = process.env.TEST_DB_URL ?? "postgres://localhost:5432/reply_desk_test";
 process.env.SWITCHBOARD_LIVE = "false";
 process.env.SWITCHBOARD_ACCOUNT_ID = "";
 process.env.SWITCHBOARD_SECRET_KEY = "";
@@ -32,6 +36,15 @@ process.env.DEBOUNCE_SECONDS = "0.2";
 
 const { app, server } = await import("../app/main.js");
 const { settings } = await import("../app/config.js");
+const { closeDb } = await import("../app/store.js");
+
+// app/main.js's top-level `await store.initDb()` has already created the
+// table by the time this import resolves — truncate it so each test run
+// starts clean regardless of what a previous run left behind.
+const pool = new pg.Pool({ connectionString: settings.dbUrl });
+before(async () => {
+  await pool.query("TRUNCATE TABLE pending");
+});
 
 const BASE = `http://127.0.0.1:${server.address().port}`;
 const AUTH = Buffer.from(
@@ -56,11 +69,10 @@ async function wh(text, overrides = {}) {
   });
 }
 
-after(() => {
+after(async () => {
   server.close();
-  try {
-    unlinkSync("test_pending.db");
-  } catch {}
+  await pool.end();
+  await closeDb();
 });
 
 describe("pipeline", () => {

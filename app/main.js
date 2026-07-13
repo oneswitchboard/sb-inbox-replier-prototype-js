@@ -43,16 +43,16 @@ function verifyBasicAuth(req, res, next) {
 // existing Slack message in place rather than posting a new one.
 async function handleInbound(sender, toNumber, text) {
   const history = await switchboard.thread(sender);
-  const pending = store.addPending(sender, toNumber, text);
+  const pending = await store.addPending(sender, toNumber, text);
   const draft = await drafting.makeDraft(pending.inbound, history);
-  store.setDraft(pending.id, draft.text);
-  const row = store.get(pending.id);
+  await store.setDraft(pending.id, draft.text);
+  const row = await store.get(pending.id);
 
   if (pending.merged) {
     await approval.updateDraft(row);
   } else {
     const ref = await approval.push(row);
-    if (ref) store.setSlackRef(pending.id, ref.channel, ref.ts);
+    if (ref) await store.setSlackRef(pending.id, ref.channel, ref.ts);
   }
 }
 
@@ -74,7 +74,7 @@ export const app = express();
 app.use(express.json());
 app.use(express.urlencoded({ extended: true }));
 
-store.initDb();
+await store.initDb();
 
 app.post("/webhook", verifyBasicAuth, async (req, res) => {
   let buffered = 0;
@@ -91,21 +91,21 @@ app.post("/webhook", verifyBasicAuth, async (req, res) => {
   res.json({ ok: true, buffered });
 });
 
-app.get("/pending", (req, res) => {
-  res.json(store.listPending());
+app.get("/pending", async (req, res) => {
+  res.json(await store.listPending());
 });
 
 async function approveHandler(pid, resolvedBy = "") {
-  const p = store.get(pid);
+  const p = await store.get(pid);
   if (!p || p.status !== "pending") return { error: 404, detail: "no pending draft with that id" };
   const result = await switchboard.send(p.sender, p.draft);
   if (!result.ok) return { error: 502, detail: `send failed: ${JSON.stringify(result)}` };
-  store.resolve(pid, "sent", resolvedBy);
+  await store.resolve(pid, "sent", resolvedBy);
   return { ok: true, sent: result, to_last4: p.last4 };
 }
 
-function ignoreHandler(pid, resolvedBy = "") {
-  const p = store.resolve(pid, "dismissed", resolvedBy);
+async function ignoreHandler(pid, resolvedBy = "") {
+  const p = await store.resolve(pid, "dismissed", resolvedBy);
   if (!p) return { error: 404, detail: "no draft with that id" };
   return { ok: true, dismissed: pid };
 }
@@ -118,7 +118,7 @@ app.post("/approve/:pid", async (req, res) => {
 
 app.post("/edit/:pid", async (req, res) => {
   const pid = req.params.pid;
-  const p = store.get(pid);
+  const p = await store.get(pid);
   if (!p || p.status !== "pending") {
     return res.status(404).json({ detail: "no pending draft with that id" });
   }
@@ -128,12 +128,12 @@ app.post("/edit/:pid", async (req, res) => {
   if (!result.ok) {
     return res.status(502).json({ detail: `send failed: ${JSON.stringify(result)}` });
   }
-  store.resolve(pid, "sent", req.query.resolved_by);
+  await store.resolve(pid, "sent", req.query.resolved_by);
   res.json({ ok: true, sent: result, to_last4: p.last4 });
 });
 
-app.post("/ignore/:pid", (req, res) => {
-  const result = ignoreHandler(req.params.pid, req.query.resolved_by);
+app.post("/ignore/:pid", async (req, res) => {
+  const result = await ignoreHandler(req.params.pid, req.query.resolved_by);
   if (result.error) return res.status(result.error).json({ detail: result.detail });
   res.json(result);
 });
@@ -164,7 +164,7 @@ app.post("/slack-interactions", async (req, res) => {
   }
 
   if (actionId === "ignore") {
-    const result = ignoreHandler(pid, slackUser);
+    const result = await ignoreHandler(pid, slackUser);
     await approval.slackResolve(channel, messageTs, "dismissed", slackUser);
     return res.json(result.error ? { ok: false } : result);
   }
@@ -211,12 +211,12 @@ app.post("/slack-events", async (req, res) => {
   if (text && pendingEdits.has(editKey)) {
     const pid = pendingEdits.get(editKey);
     pendingEdits.delete(editKey);
-    const p = store.get(pid);
+    const p = await store.get(pid);
 
     if (p && p.status === "pending") {
       const result = await switchboard.send(p.sender, text);
       if (result.ok) {
-        store.resolve(pid, "sent", slackUser);
+        await store.resolve(pid, "sent", slackUser);
         await approval.slackResolve(channel, threadTs, "sent", slackUser);
         await fetch("https://slack.com/api/chat.postMessage", {
           method: "POST",
@@ -250,10 +250,16 @@ app.post("/slack-events", async (req, res) => {
   res.json({ ok: true });
 });
 
+// On Vercel, api/index.js imports `app` and hands it directly to the
+// platform's request handler — there's no long-lived process to bind a port,
+// and calling listen() there would just throw. VERCEL is set automatically
+// in that environment.
 const PORT = parseInt(process.env.PORT ?? "8080", 10);
 
-const server = app.listen(PORT, () => {
-  console.log(`reply-desk listening on http://127.0.0.1:${PORT}`);
-});
+const server = process.env.VERCEL
+  ? null
+  : app.listen(PORT, () => {
+      console.log(`reply-desk listening on http://127.0.0.1:${PORT}`);
+    });
 
 export { server };

@@ -37,19 +37,19 @@ Your server and Switchboard have different webhook credentials. Make sure the `W
 ### Slack buttons don't do anything
 
 - Make sure **Interactivity** is turned on in your Slack app settings
-- Check that the Request URL is `https://<YOUR_SERVER_URL>/slack-interactions`
-- Verify your server is running, and ngrok as well if you are running it locally.
+- Check that the Request URL is `https://your-project.vercel.app/slack-interactions` (or your ngrok URL, if testing locally)
+- Verify your deployment is reachable — check the Vercel dashboard's function logs for errors
 
 ### "Your request URL responded with an HTTP error" when setting up Slack events
 
-Your server needs to be running and reachable via ngrok for Slack to verify the URL. Make sure both `bash run.sh` and `ngrok http 8080` are running before entering the URL.
+Vercel needs to have already deployed successfully, and the env vars need to be set, before Slack can verify the URL. If testing locally, both `bash run.sh` and `ngrok http 8080` need to be running before entering the URL.
 
 ### Draft never appears in Slack
 
-Check the server terminal for errors. Common causes:
+Check the Vercel function logs (or your local terminal, if testing locally) for errors. Common causes:
 - **Switchboard API error**: wrong credentials or base URL. Make sure `SWITCHBOARD_BASE_URL` uses `https://` not `http://`.
 - **Slack API error**: wrong bot token or the bot isn't invited to the channel.
-- **Server not reachable**: make sure ngrok is running and your URL is correct.
+- **Database error**: check `DB_URL` is the Supabase *pooled* connection string, not the direct one, and that the password in it is correct.
 
 ### "llm_fallback" in the draft text
 
@@ -105,19 +105,19 @@ Yes — all inbound messages route through the same server regardless of the `to
 
 ### Where does the data live?
 
-- **Pending drafts**: SQLite database (`pending.db` in the project root). This is the queue of drafts awaiting approval.
+- **Pending drafts**: Postgres (Supabase, by default). This is the queue of drafts awaiting approval — it has to be a real database rather than a local file, since Vercel's serverless functions have no persistent disk between invocations.
 - **Reply rules**: `reply_rules.md` in the project root.
-- **Credentials**: `.env` file (never committed to git).
+- **Credentials**: env vars set in the Vercel dashboard (or `.env` locally — never committed to git).
 - **Conversation history**: fetched live from Switchboard's API each time a draft is needed. Nothing is stored locally.
 
-### What happens if the server crashes?
+### What happens if a function invocation fails partway through?
 
-- Pending drafts in SQLite survive a restart — the database file (`pending.db`) is on disk.
-- Any message that arrived during downtime won't have triggered a draft. Switchboard may retry the webhook depending on your configuration.
+- Pending drafts already written to Postgres survive — the DB isn't tied to any one invocation's lifetime.
+- Any message that arrived during the failure won't have triggered a draft. Switchboard may retry the webhook depending on your configuration.
+
 ### Is this production-ready?
 
-It's a working prototype meant to run on your own machine. If you want to take it further, you'd want:
+It's a working prototype. If you want to take it further, you'd want:
 - Retry logic and idempotency on sends
-- Postgres instead of SQLite, if you move it off your local machine
 - Rate limiting and cost metering
 - Proper logging and monitoring
