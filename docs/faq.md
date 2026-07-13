@@ -87,9 +87,9 @@ Set `MODEL` in your `.env`. The model string format is `provider:model-name`. Ex
 
 Set the corresponding API key for your provider (`ANTHROPIC_API_KEY`, `OPENAI_API_KEY`).
 
-### Can I add burst debouncing?
+### Does it coalesce rapid-fire messages into one draft?
 
-Yes — if you want to coalesce rapid-fire messages from the same sender into a single draft, see [Burst debouncing (optional)](../README.md#burst-debouncing-optional) in the README.
+Yes, by default — see [Burst debouncing](../README.md#burst-debouncing) in the README for how the window is tuned.
 
 ### Can I use a different Slack channel?
 
@@ -119,6 +119,5 @@ Yes — all inbound messages route through the same server regardless of the `to
 It's a working prototype meant to run on your own machine. If you want to take it further, you'd want:
 - Retry logic and idempotency on sends
 - Postgres instead of SQLite, if you move it off your local machine
-- [Burst debouncing](../README.md#burst-debouncing-optional) if you need burst coalescing
 - Rate limiting and cost metering
 - Proper logging and monitoring

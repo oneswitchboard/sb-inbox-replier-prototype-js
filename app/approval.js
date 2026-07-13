@@ -61,12 +61,32 @@ function slackBlocks(p) {
 }
 
 export async function push(p) {
-  if (!settings.slackBotToken || !settings.slackChannelId) return;
-  await fetch("https://slack.com/api/chat.postMessage", {
+  if (!settings.slackBotToken || !settings.slackChannelId) return null;
+  const res = await fetch("https://slack.com/api/chat.postMessage", {
     method: "POST",
     headers: slackHeaders(),
     body: JSON.stringify({
       channel: settings.slackChannelId,
+      text: `📩 SMS from ${p.sender} — draft ready for approval`,
+      blocks: slackBlocks(p),
+    }),
+  });
+  const data = await res.json();
+  if (!data.ok) return null;
+  return { channel: data.channel, ts: data.ts };
+}
+
+// Updates an already-posted draft message in place (same buttons, same
+// message) instead of posting a new one — used when a burst of messages
+// from the same sender gets folded into the same still-pending draft.
+export async function updateDraft(p) {
+  if (!settings.slackBotToken || !p.slack_channel || !p.slack_ts) return;
+  await fetch("https://slack.com/api/chat.update", {
+    method: "POST",
+    headers: slackHeaders(),
+    body: JSON.stringify({
+      channel: p.slack_channel,
+      ts: p.slack_ts,
       text: `📩 SMS from ${p.sender} — draft ready for approval`,
       blocks: slackBlocks(p),
     }),

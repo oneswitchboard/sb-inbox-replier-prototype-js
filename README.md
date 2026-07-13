@@ -146,25 +146,15 @@ Once you're happy with the test: set `SWITCHBOARD_LIVE=true` in `.env`, restart 
 
 See the [Reply Rules Guide](docs/reply-rules-guide.md) for a full walkthrough and examples.
 
-## Burst debouncing (optional)
+## Burst debouncing
 
-By default, every inbound message drafts a reply immediately. If you want rapid-fire texts from the same sender (e.g. "Hi" then "Are you open?" a few seconds apart) coalesced into one draft instead, turn on Redis-backed debouncing — it's already built into `app/debounce.js`, just needs Redis running:
+If someone sends a few texts in quick succession (e.g. "Hi" then "Are you open?" a few seconds apart), those get folded into a single draft instead of one draft per message — no extra setup or services required. It works by checking, on each inbound message, whether there's already a still-pending (unapproved) draft from that sender younger than `DEBOUNCE_SECONDS`; if so, the new text is appended and the draft is regenerated in place (same Slack message, updated). If not — either there's no pending draft, or the last one has aged past the window — it starts a fresh draft as usual.
 
-1. Get Redis running locally:
-   - **macOS (Homebrew):** `brew install redis && brew services start redis` (runs in the background), or run `redis-server` in its own terminal and leave it open
-   - **Docker:** `docker run -p 6379:6379 redis`
-   - **Hosted:** a free tier like [Upstash](https://upstash.com) works too — just point `REDIS_URL` at it
-
-   Check it's up with `redis-cli ping` — it should reply `PONG`.
-
-2. Add to `.env`:
+Tune the window in `.env`:
 
 ```bash
-REDIS_URL=redis://localhost:6379
-DEBOUNCE_SECONDS=30   # optional, defaults to 30 — should be longer than the gaps between a real user's texts
+DEBOUNCE_SECONDS=30   # defaults to 30 — should be longer than the gaps between a real user's texts
 ```
-
-3. Restart the server (`node --watch` doesn't pick up `.env` changes automatically). Leave `REDIS_URL` unset to keep the default behavior (draft immediately, no Redis required).
 
 ## Running tests
 
@@ -184,9 +174,8 @@ npm test
 | `app/main.js` | Express app: webhook in, approval endpoints, Slack callbacks |
 | `app/drafting.js` | AI draft generation (Anthropic SDK / OpenAI SDK) |
 | `app/switchboard.js` | Switchboard API client: fetch thread history + send replies |
-| `app/store.js` | SQLite pending store + audit trail (better-sqlite3) |
+| `app/store.js` | SQLite pending store + audit trail (better-sqlite3), incl. burst debouncing |
 | `app/approval.js` | Slack message builder + approval resolution |
-| `app/debounce.js` | Optional Redis-backed burst debouncing (active when `REDIS_URL` is set) |
 | `app/config.js` | Env-driven settings (dotenv) |
 | `reply_rules.md` | Your custom reply rules — persona, tone, facts, guardrails |
 | `tests/test_pipeline.js` | Automated gate tests |

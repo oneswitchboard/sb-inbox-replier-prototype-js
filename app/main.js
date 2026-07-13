@@ -5,7 +5,6 @@ import * as store from "./store.js";
 import * as switchboard from "./switchboard.js";
 import * as drafting from "./drafting.js";
 import * as approval from "./approval.js";
-import { createDebouncer } from "./debounce.js";
 
 const OPT_OUT_WORDS = new Set([
   "STOP",
@@ -38,18 +37,24 @@ function verifyBasicAuth(req, res, next) {
   next();
 }
 
+// If a still-pending draft from this sender is younger than DEBOUNCE_SECONDS,
+// store.addPending folds the new text into it (merged: true) instead of
+// starting a fresh one — draft against the combined text and edit the
+// existing Slack message in place rather than posting a new one.
 async function handleInbound(sender, toNumber, text) {
   const history = await switchboard.thread(sender);
-  const draft = await drafting.makeDraft(text, history);
-  let row = store.addPending(sender, toNumber, text);
-  store.setDraft(row.id, draft.text);
-  row = store.get(row.id);
-  await approval.push(row);
-}
+  const pending = store.addPending(sender, toNumber, text);
+  const draft = await drafting.makeDraft(pending.inbound, history);
+  store.setDraft(pending.id, draft.text);
+  const row = store.get(pending.id);
 
-// Coalesces rapid-fire messages from the same sender into one draft when
-// REDIS_URL is set; otherwise every inbound message drafts immediately.
-const debouncer = createDebouncer(handleInbound);
+  if (pending.merged) {
+    await approval.updateDraft(row);
+  } else {
+    const ref = await approval.push(row);
+    if (ref) store.setSlackRef(pending.id, ref.channel, ref.ts);
+  }
+}
 
 function extract(data) {
   if (Array.isArray(data?.data)) {
@@ -80,11 +85,7 @@ app.post("/webhook", verifyBasicAuth, async (req, res) => {
     const toNumber = o.to_number ?? o.to ?? "";
     const text = o.text ?? o.body ?? o.message ?? "";
     if (!sender || !text) continue;
-    if (debouncer) {
-      await debouncer.add(sender, toNumber, text);
-    } else {
-      await handleInbound(sender, toNumber, text);
-    }
+    await handleInbound(sender, toNumber, text);
     buffered++;
   }
   res.json({ ok: true, buffered });

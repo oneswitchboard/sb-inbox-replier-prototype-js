@@ -2,9 +2,9 @@
  * End-to-end tests for the inbox auto-replier's webhook -> draft -> human
  * approval gate: an inbound SMS webhook buffers a draft reply instead of
  * sending it immediately, and a human must approve/ignore it via the
- * /pending, /approve, /ignore endpoints. Also covers opt-out handling and
- * superseding a stale draft when a newer message arrives from the same
- * sender.
+ * /pending, /approve, /ignore endpoints. Also covers opt-out handling,
+ * debounce-merging rapid messages from the same sender into one draft, and
+ * superseding a stale draft once the debounce window has passed.
  *
  * Run with:
  *   npm test
@@ -16,17 +16,16 @@ import assert from "node:assert/strict";
 import { unlinkSync } from "node:fs";
 
 // Force safe values regardless of a developer's real .env, so tests never hit
-// a live Switchboard account, post real messages into a real Slack channel,
-// or wait on debounce timers (the tests assume each webhook drafts a reply
-// immediately, which only holds with REDIS_URL unset).
+// a live Switchboard account or post real messages into a real Slack channel.
+// DEBOUNCE_SECONDS is pinned short so debounce-window tests stay fast.
 process.env.DB_URL = "sqlite:///test_pending.db";
 process.env.SWITCHBOARD_LIVE = "false";
 process.env.SWITCHBOARD_ACCOUNT_ID = "";
 process.env.SWITCHBOARD_SECRET_KEY = "";
 process.env.SLACK_BOT_TOKEN = "";
 process.env.SLACK_CHANNEL_ID = "";
-process.env.REDIS_URL = "";
 process.env.USE_LLM = "false";
+process.env.DEBOUNCE_SECONDS = "0.2";
 
 const { app, server } = await import("../app/main.js");
 const { settings } = await import("../app/config.js");
@@ -111,11 +110,24 @@ describe("pipeline", () => {
     assert.equal(afterPending.length, 0);
   });
 
-  it("supersede flags newer draft", async () => {
+  it("rapid messages from the same sender merge into one draft", async () => {
     await wh("first message", { from_number: "+17175559999" });
     await wh("second message", { from_number: "+17175559999" });
     const pending = await (await fetch(`${BASE}/pending`)).json();
     assert.equal(pending.length, 1);
+    assert.equal(pending[0].superseded, false);
+    assert.equal(pending[0].inbound, "first message | second message");
+
+    await fetch(`${BASE}/ignore/${pending[0].id}`, { method: "POST" });
+  });
+
+  it("supersedes once the debounce window has passed", async () => {
+    await wh("third message", { from_number: "+17175558888" });
+    await new Promise((r) => setTimeout(r, 300));
+    await wh("fourth message", { from_number: "+17175558888" });
+    const pending = await (await fetch(`${BASE}/pending`)).json();
+    assert.equal(pending.length, 1);
     assert.equal(pending[0].superseded, true);
+    assert.equal(pending[0].inbound, "fourth message");
   });
 });

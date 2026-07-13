@@ -29,6 +29,5 @@ export const settings = {
 
   dbUrl: env("DB_URL", "sqlite:///pending.db"),
 
-  redisUrl: env("REDIS_URL"),
-  debounceSeconds: parseInt(env("DEBOUNCE_SECONDS", "30"), 10),
+  debounceSeconds: parseFloat(env("DEBOUNCE_SECONDS", "30")),
 };
