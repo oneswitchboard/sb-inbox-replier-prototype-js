@@ -3,8 +3,8 @@
 An open-source prototype for AI-assisted SMS replies on Switchboard. Fork it, customize it, make it yours.
 
 ```
-Switchboard webhook → Express → compliance drop → AI draft
-   → SQLite pending store → Slack approval → Switchboard send
+Switchboard webhook → Hono (on Cloudflare Workers) → compliance drop → AI draft
+   → D1 pending store → Slack approval → Switchboard send
 ```
 
 **Nothing sends without your approval.** Every AI-drafted reply goes to Slack for a human to Approve, Edit, or Ignore. Sends are dry-run (logged, not delivered) until you set `SWITCHBOARD_LIVE=true`.
@@ -19,115 +19,96 @@ Switchboard webhook → Express → compliance drop → AI draft
 
 ## Getting started
 
-This prototype is designed to run locally on your own machine, using ngrok to expose it to Switchboard and Slack. Follow the setup below.
+This branch deploys straight to [Cloudflare Workers](https://workers.cloudflare.com) — the app runs as a [Hono](https://hono.dev) Worker instead of Express (Workers isn't Node.js), and drafts persist in [D1](https://developers.cloudflare.com/d1/) (Cloudflare's managed SQLite) instead of a local file. **No code changes needed** — just a couple of `wrangler` commands and some secrets.
 
-## Local setup
+## Deploy to Cloudflare Workers
 
 ### Prerequisites
 
-- Node.js 18+ (20 recommended)
 - A [Switchboard](https://oneswitchboard.com) account with API credentials
 - An API key for your LLM provider (Anthropic, OpenAI, etc.)
-- [ngrok](https://ngrok.com) (free tier works) for exposing your local server
+- A [Cloudflare](https://dash.cloudflare.com/sign-up) account (free tier works — Workers gives 100k requests/day free)
+- A Slack workspace
 
-### 1. Clone and install
+### 1. Install and log in
 
 ```bash
 git clone <repo-url> && cd sb-inbox-replier-prototype-js
 npm install
+npx wrangler login
 ```
 
-### 2. Configure `.env`
-
-Copy `.env.example` to `.env` and fill in — do this before starting the server, since it reads `.env` on startup:
+### 2. Create a D1 database
 
 ```bash
-cp .env.example .env
+npx wrangler d1 create reply-desk
 ```
+
+This prints a `database_id`. Paste it into [`wrangler.toml`](wrangler.toml)'s `[[d1_databases]]` block, replacing `REPLACE_WITH_YOUR_D1_DATABASE_ID`.
+
+### 3. Set your secrets
+
+Every value below gets set the same way, one at a time (`wrangler` prompts for the value so it never touches your shell history):
 
 ```bash
-# Inbound webhook auth (Switchboard will send these when POSTing to your webhook)
-WEBHOOK_USER=your-webhook-user
-WEBHOOK_PASSWORD=your-webhook-password
+npx wrangler secret put WEBHOOK_USER
+npx wrangler secret put WEBHOOK_PASSWORD
 
-# Switchboard API
-SWITCHBOARD_ACCOUNT_ID=ac_...
-SWITCHBOARD_SECRET_KEY=...
-SWITCHBOARD_BASE_URL=https://api.oneswitchboard.com
-SWITCHBOARD_LIVE=false                                  # flip to true when ready to send for real
+npx wrangler secret put SWITCHBOARD_ACCOUNT_ID
+npx wrangler secret put SWITCHBOARD_SECRET_KEY
+npx wrangler secret put SWITCHBOARD_BASE_URL      # https://api.oneswitchboard.com
+npx wrangler secret put SWITCHBOARD_LIVE          # false — flip to true when ready to send for real
 
-# AI drafting — pick your provider
-USE_LLM=true
-MODEL=anthropic:claude-sonnet-4-6       # or openai:gpt-4o, etc.
-ANTHROPIC_API_KEY=sk-ant-...            # set the key for whichever provider you chose
-# OPENAI_API_KEY=sk-...                 # uncomment if using OpenAI
+npx wrangler secret put USE_LLM                   # true
+npx wrangler secret put MODEL                     # anthropic:claude-sonnet-4-6, or openai:gpt-4o, etc.
+npx wrangler secret put ANTHROPIC_API_KEY         # or OPENAI_API_KEY, matching MODEL's provider
 
-# Slack approval
-SLACK_BOT_TOKEN=xoxb-...
-SLACK_CHANNEL_ID=C...
+npx wrangler secret put SLACK_BOT_TOKEN
+npx wrangler secret put SLACK_CHANNEL_ID
 
-DB_URL=sqlite:///pending.db
+npx wrangler secret put DEBOUNCE_SECONDS          # 30
 ```
 
-### 3. Start the server
+### 4. Deploy
 
 ```bash
-bash run.sh   # starts on :8080 with --watch, re-reads .env each restart
+npx wrangler deploy
 ```
 
-Leave this running — you'll come back and restart it after adding your Slack credentials below.
-
-### 4. Expose your server with ngrok
-
-```bash
-ngrok http 8080
-# or with a free static domain (recommended — URL stays the same across restarts):
-ngrok http --domain=your-static-domain.ngrok-free.app 8080
-```
-
-> **Note:** with a free static domain, your ngrok URL stays the same across restarts, but ngrok and the server both need to keep running on your machine for messages to be received.
+You'll get a URL like `https://sb-inbox-replier.<your-subdomain>.workers.dev`.
 
 ### 5. Create a Slack bot
+
+Same as any Slack app setup, just point the URLs at your Workers deployment.
 
 **Option A — App manifest (fastest):**
 
 1. Go to [api.slack.com/apps](https://api.slack.com/apps) → **Create New App** → **From an app manifest**
 2. Pick your workspace → **Next** → switch to the **JSON** tab
 3. Paste the contents of [`docs/slack-app-manifest.json`](docs/slack-app-manifest.json)
-4. Replace `YOUR_SERVER_URL` with your ngrok URL from step 4
+4. Replace `YOUR_SERVER_URL` with your Workers domain (e.g. `sb-inbox-replier.your-subdomain.workers.dev`)
 5. **Next** → **Create** → **Install to Workspace** → **Allow**
-6. **OAuth & Permissions** → copy the **Bot User OAuth Token** (`xoxb-...`) → `SLACK_BOT_TOKEN` in `.env`
+6. **OAuth & Permissions** → copy the **Bot User OAuth Token** (`xoxb-...`) → set it with `npx wrangler secret put SLACK_BOT_TOKEN`
 
 **Option B — Manual setup:**
 
 1. Go to [api.slack.com/apps](https://api.slack.com/apps) → **Create New App** → **From scratch**
 2. Name it (e.g. "Reply Desk"), pick your workspace, click **Create App**
-3. In the left sidebar, go to **OAuth & Permissions**:
-   - Scroll to **Bot Token Scopes** and add: `chat:write`, `channels:history`
-   - Click **Install to Workspace** → **Allow**
-   - Copy the **Bot User OAuth Token** (`xoxb-...`) — this is your `SLACK_BOT_TOKEN`
-4. In the left sidebar, go to **Interactivity & Shortcuts**:
-   - Toggle **On**
-   - Set Request URL to: `https:/<YOUR_SERVER_URL>/slack-interactions`
-   - Click **Save Changes**
-5. In the left sidebar, go to **Event Subscriptions**:
-   - Toggle **On**
-   - Set Request URL to: `https://<YOUR_SERVER_URL>/slack-events`
-     *(your server and ngrok must be running for Slack to verify this URL — they should be, from steps 3-4)*
-   - Under **Subscribe to bot events**, add: `message.channels`
-   - Click **Save Changes**
+3. **OAuth & Permissions**: add `chat:write` and `channels:history` bot scopes → **Install to Workspace** → **Allow** → copy the **Bot User OAuth Token** (`xoxb-...`)
+4. **Interactivity & Shortcuts**: toggle **On** → Request URL: `https://sb-inbox-replier.your-subdomain.workers.dev/slack-interactions`
+5. **Event Subscriptions**: toggle **On** → Request URL: `https://sb-inbox-replier.your-subdomain.workers.dev/slack-events` → under **Subscribe to bot events**, add `message.channels`
    - If prompted, **reinstall the app** to the workspace
 
 **Both options — finish up:**
 
 6. In Slack, invite the bot to your channel: `/invite @Reply Desk`
 7. Get your **channel ID**: right-click the channel name → **View channel details** → copy the ID at the bottom
-8. Paste `SLACK_BOT_TOKEN` and `SLACK_CHANNEL_ID` into `.env`, then restart the server (Ctrl+C, then `bash run.sh` again) so it picks them up
+8. Set `SLACK_BOT_TOKEN` and `SLACK_CHANNEL_ID` (`npx wrangler secret put ...`), then redeploy (`npx wrangler deploy`) so the Worker picks them up
 
 ### 6. Configure Switchboard inbound webhook
 
 In Switchboard, set your inbound message webhook to:
-- URL: `https://<YOUR_SERVER_URL>/webhook`
+- URL: `https://sb-inbox-replier.your-subdomain.workers.dev/webhook`
 - Auth: Basic auth with your `WEBHOOK_USER` / `WEBHOOK_PASSWORD`
 
 ### 7. Test it
@@ -138,7 +119,17 @@ In Switchboard, set your inbound message webhook to:
 
 ### 8. Go live
 
-Once you're happy with the test: set `SWITCHBOARD_LIVE=true` in `.env`, restart the server, and approving a draft will send it for real.
+Once you're happy with the test: `npx wrangler secret put SWITCHBOARD_LIVE` and enter `true`, redeploy, and approving a draft will send it for real.
+
+## Local development on this branch
+
+```bash
+npm install
+cp .env.example .dev.vars   # wrangler reads .dev.vars automatically for local secrets
+bash run.sh                  # runs `wrangler dev` with a local D1 instance (Miniflare)
+```
+
+Then expose it with ngrok and point Slack/Switchboard at the ngrok URL, same idea as the other branches — see [docs/faq.md](docs/faq.md) if you hit issues. Local dev doesn't touch your real D1 database or need a real `database_id`.
 
 ## Customizing reply rules
 
@@ -150,13 +141,15 @@ See the [Reply Rules Guide](docs/reply-rules-guide.md) for a full walkthrough an
 
 If someone sends a few texts in quick succession (e.g. "Hi" then "Are you open?" a few seconds apart), those get folded into a single draft instead of one draft per message — no extra setup or services required. It works by checking, on each inbound message, whether there's already a still-pending (unapproved) draft from that sender younger than `DEBOUNCE_SECONDS`; if so, the new text is appended and the draft is regenerated in place (same Slack message, updated). If not — either there's no pending draft, or the last one has aged past the window — it starts a fresh draft as usual.
 
-Tune the window in `.env`:
+Tune the window with the `DEBOUNCE_SECONDS` secret (defaults to 30 — should be longer than the gaps between a real user's texts):
 
 ```bash
-DEBOUNCE_SECONDS=30   # defaults to 30 — should be longer than the gaps between a real user's texts
+npx wrangler secret put DEBOUNCE_SECONDS
 ```
 
 ## Running tests
+
+No real Cloudflare account, D1 database, or `wrangler dev` needed — tests call the Hono app directly via its built-in test client, with D1 faked by an in-memory `node:sqlite` database:
 
 ```bash
 npm test
@@ -171,14 +164,15 @@ npm test
 
 | File | Role |
 |---|---|
-| `app/main.js` | Express app: webhook in, approval endpoints, Slack callbacks |
+| `app/main.js` | Hono Worker: webhook in, approval endpoints, Slack callbacks |
 | `app/drafting.js` | AI draft generation (Anthropic SDK / OpenAI SDK) |
 | `app/switchboard.js` | Switchboard API client: fetch thread history + send replies |
-| `app/store.js` | SQLite pending store + audit trail (better-sqlite3), incl. burst debouncing |
+| `app/store.js` | D1 pending store + audit trail, incl. burst debouncing |
 | `app/approval.js` | Slack message builder + approval resolution |
-| `app/config.js` | Env-driven settings (dotenv) |
+| `app/config.js` | Settings hydrated from Workers `env` per-request (no `process.env`) |
+| `wrangler.toml` | Worker name, D1 binding, `reply_rules.md` text-module rule |
 | `reply_rules.md` | Your custom reply rules — persona, tone, facts, guardrails |
-| `tests/test_pipeline.js` | Automated gate tests |
+| `tests/test_pipeline.js` | Automated gate tests (Hono test client + fake D1, no external deps) |
 
 ## Docs
 
@@ -191,4 +185,5 @@ This is a starting point. Some ideas for what to build on top:
 
 - **Different approval surfaces** — swap Slack for Teams, Discord, email, or a custom web UI
 - **Multiple phone numbers** — route different numbers to different rules or channels
-- **Production hardening** — Postgres instead of SQLite, retry logic on sends, deploying somewhere it can run 24/7
+- **Production hardening** — retry logic and idempotency on sends, rate limiting, proper logging and monitoring
+- **Durable edit-thread tracking** — the "Edit" flow's in-memory map doesn't survive a request landing on a different Worker isolate; a D1-backed version would fix that if you hit it in practice

@@ -1,6 +1,6 @@
-import express from "express";
+import { Hono } from "hono";
 import { timingSafeEqual } from "crypto";
-import { settings } from "./config.js";
+import { settings, loadSettings } from "./config.js";
 import * as store from "./store.js";
 import * as switchboard from "./switchboard.js";
 import * as drafting from "./drafting.js";
@@ -15,11 +15,8 @@ const OPT_OUT_WORDS = new Set([
   "QUIT",
 ]);
 
-function verifyBasicAuth(req, res, next) {
-  const header = req.headers.authorization ?? "";
-  if (!header.startsWith("Basic ")) {
-    return res.status(401).json({ detail: "bad webhook credentials" });
-  }
+function verifyBasicAuth(header) {
+  if (!header || !header.startsWith("Basic ")) return false;
   const decoded = Buffer.from(header.slice(6), "base64").toString();
   const [user, ...rest] = decoded.split(":");
   const pass = rest.join(":");
@@ -31,10 +28,7 @@ function verifyBasicAuth(req, res, next) {
     pass.length === settings.webhookPassword.length &&
     timingSafeEqual(Buffer.from(pass), Buffer.from(settings.webhookPassword));
 
-  if (!(userOk && passOk)) {
-    return res.status(401).json({ detail: "bad webhook credentials" });
-  }
-  next();
+  return userOk && passOk;
 }
 
 // If a still-pending draft from this sender is younger than DEBOUNCE_SECONDS,
@@ -43,16 +37,16 @@ function verifyBasicAuth(req, res, next) {
 // existing Slack message in place rather than posting a new one.
 async function handleInbound(sender, toNumber, text) {
   const history = await switchboard.thread(sender);
-  const pending = store.addPending(sender, toNumber, text);
+  const pending = await store.addPending(sender, toNumber, text);
   const draft = await drafting.makeDraft(pending.inbound, history);
-  store.setDraft(pending.id, draft.text);
-  const row = store.get(pending.id);
+  await store.setDraft(pending.id, draft.text);
+  const row = await store.get(pending.id);
 
   if (pending.merged) {
     await approval.updateDraft(row);
   } else {
     const ref = await approval.push(row);
-    if (ref) store.setSlackRef(pending.id, ref.channel, ref.ts);
+    if (ref) await store.setSlackRef(pending.id, ref.channel, ref.ts);
   }
 }
 
@@ -70,15 +64,41 @@ function isOptOut(o) {
   return OPT_OUT_WORDS.has(text);
 }
 
-export const app = express();
-app.use(express.json());
-app.use(express.urlencoded({ extended: true }));
+export const app = new Hono();
 
-store.initDb();
+// D1 and secrets/vars are only reachable via `env`, passed into the fetch
+// handler per-request — this hydrates the plain module-level `settings` and
+// store.js's DB handle from it before any route logic runs.
+app.use("*", async (c, next) => {
+  loadSettings(c.env);
+  store.setDb(c.env.DB);
+  await store.initDb();
+  await next();
+});
 
-app.post("/webhook", verifyBasicAuth, async (req, res) => {
+async function approveHandler(pid, resolvedBy = "") {
+  const p = await store.get(pid);
+  if (!p || p.status !== "pending") return { error: 404, detail: "no pending draft with that id" };
+  const result = await switchboard.send(p.sender, p.draft);
+  if (!result.ok) return { error: 502, detail: `send failed: ${JSON.stringify(result)}` };
+  await store.resolve(pid, "sent", resolvedBy);
+  return { ok: true, sent: result, to_last4: p.last4 };
+}
+
+async function ignoreHandler(pid, resolvedBy = "") {
+  const p = await store.resolve(pid, "dismissed", resolvedBy);
+  if (!p) return { error: 404, detail: "no draft with that id" };
+  return { ok: true, dismissed: pid };
+}
+
+app.post("/webhook", async (c) => {
+  if (!verifyBasicAuth(c.req.header("Authorization"))) {
+    return c.json({ detail: "bad webhook credentials" }, 401);
+  }
+
+  const body = await c.req.json();
   let buffered = 0;
-  for (const o of extract(req.body)) {
+  for (const o of extract(body)) {
     if ((o.message_direction ?? "inbound") !== "inbound") continue;
     if (isOptOut(o)) continue;
     const sender = o.from_number ?? o.from ?? "";
@@ -88,85 +108,76 @@ app.post("/webhook", verifyBasicAuth, async (req, res) => {
     await handleInbound(sender, toNumber, text);
     buffered++;
   }
-  res.json({ ok: true, buffered });
+  return c.json({ ok: true, buffered });
 });
 
-app.get("/pending", (req, res) => {
-  res.json(store.listPending());
+app.get("/pending", async (c) => {
+  return c.json(await store.listPending());
 });
 
-async function approveHandler(pid, resolvedBy = "") {
-  const p = store.get(pid);
-  if (!p || p.status !== "pending") return { error: 404, detail: "no pending draft with that id" };
-  const result = await switchboard.send(p.sender, p.draft);
-  if (!result.ok) return { error: 502, detail: `send failed: ${JSON.stringify(result)}` };
-  store.resolve(pid, "sent", resolvedBy);
-  return { ok: true, sent: result, to_last4: p.last4 };
-}
-
-function ignoreHandler(pid, resolvedBy = "") {
-  const p = store.resolve(pid, "dismissed", resolvedBy);
-  if (!p) return { error: 404, detail: "no draft with that id" };
-  return { ok: true, dismissed: pid };
-}
-
-app.post("/approve/:pid", async (req, res) => {
-  const result = await approveHandler(req.params.pid, req.query.resolved_by);
-  if (result.error) return res.status(result.error).json({ detail: result.detail });
-  res.json(result);
+app.post("/approve/:pid", async (c) => {
+  const result = await approveHandler(c.req.param("pid"), c.req.query("resolved_by"));
+  if (result.error) return c.json({ detail: result.detail }, result.error);
+  return c.json(result);
 });
 
-app.post("/edit/:pid", async (req, res) => {
-  const pid = req.params.pid;
-  const p = store.get(pid);
+app.post("/edit/:pid", async (c) => {
+  const pid = c.req.param("pid");
+  const p = await store.get(pid);
   if (!p || p.status !== "pending") {
-    return res.status(404).json({ detail: "no pending draft with that id" });
+    return c.json({ detail: "no pending draft with that id" }, 404);
   }
-  const text = (req.body?.text ?? "").trim();
-  if (!text) return res.status(400).json({ detail: "missing 'text'" });
+  const body = await c.req.json().catch(() => ({}));
+  const text = (body?.text ?? "").trim();
+  if (!text) return c.json({ detail: "missing 'text'" }, 400);
   const result = await switchboard.send(p.sender, text);
   if (!result.ok) {
-    return res.status(502).json({ detail: `send failed: ${JSON.stringify(result)}` });
+    return c.json({ detail: `send failed: ${JSON.stringify(result)}` }, 502);
   }
-  store.resolve(pid, "sent", req.query.resolved_by);
-  res.json({ ok: true, sent: result, to_last4: p.last4 });
+  await store.resolve(pid, "sent", c.req.query("resolved_by"));
+  return c.json({ ok: true, sent: result, to_last4: p.last4 });
 });
 
-app.post("/ignore/:pid", (req, res) => {
-  const result = ignoreHandler(req.params.pid, req.query.resolved_by);
-  if (result.error) return res.status(result.error).json({ detail: result.detail });
-  res.json(result);
+app.post("/ignore/:pid", async (c) => {
+  const result = await ignoreHandler(c.req.param("pid"), c.req.query("resolved_by"));
+  if (result.error) return c.json({ detail: result.detail }, result.error);
+  return c.json(result);
 });
 
+// Tracks which Slack thread is waiting for replacement text after someone
+// taps "Edit". Module-level, so it only survives within one Worker isolate —
+// if Cloudflare routes the follow-up Slack message to a different isolate,
+// the mapping won't be found. Low-traffic single-org bot, so acceptable for
+// now; a durable D1-backed version would be needed for guaranteed delivery.
 const pendingEdits = new Map();
 
-app.post("/slack-interactions", async (req, res) => {
-  const payload = JSON.parse(req.body.payload);
-  if (payload.type !== "block_actions") return res.json({ ok: true });
+app.post("/slack-interactions", async (c) => {
+  const form = await c.req.parseBody();
+  const payload = JSON.parse(form.payload);
+  if (payload.type !== "block_actions") return c.json({ ok: true });
 
   const actions = payload.actions ?? [];
-  if (!actions.length) return res.json({ ok: true });
+  if (!actions.length) return c.json({ ok: true });
 
   const action = actions[0];
   const actionId = action.action_id ?? "";
   const pid = action.value ?? "";
   const channel = payload.channel?.id ?? "";
   const messageTs = payload.message?.ts ?? "";
-  const slackUser =
-    payload.user?.id ?? payload.user?.username ?? "";
+  const slackUser = payload.user?.id ?? payload.user?.username ?? "";
 
-  if (!pid) return res.json({ ok: true });
+  if (!pid) return c.json({ ok: true });
 
   if (actionId === "approve") {
     const result = await approveHandler(pid, slackUser);
     await approval.slackResolve(channel, messageTs, "sent", slackUser);
-    return res.json(result.error ? { ok: false } : result);
+    return c.json(result.error ? { ok: false } : result);
   }
 
   if (actionId === "ignore") {
-    const result = ignoreHandler(pid, slackUser);
+    const result = await ignoreHandler(pid, slackUser);
     await approval.slackResolve(channel, messageTs, "dismissed", slackUser);
-    return res.json(result.error ? { ok: false } : result);
+    return c.json(result.error ? { ok: false } : result);
   }
 
   if (actionId === "edit") {
@@ -183,23 +194,23 @@ app.post("/slack-interactions", async (req, res) => {
       }),
     });
     pendingEdits.set(`slack:${messageTs}`, pid);
-    return res.json({ ok: true });
+    return c.json({ ok: true });
   }
 
-  res.json({ ok: true });
+  return c.json({ ok: true });
 });
 
-app.post("/slack-events", async (req, res) => {
-  const data = req.body;
+app.post("/slack-events", async (c) => {
+  const data = await c.req.json();
 
   if (data.type === "url_verification") {
-    return res.json({ challenge: data.challenge });
+    return c.json({ challenge: data.challenge });
   }
 
   const event = data.event ?? {};
 
   if (event.bot_id || event.subtype === "bot_message") {
-    return res.json({ ok: true });
+    return c.json({ ok: true });
   }
 
   const threadTs = event.thread_ts ?? "";
@@ -211,12 +222,12 @@ app.post("/slack-events", async (req, res) => {
   if (text && pendingEdits.has(editKey)) {
     const pid = pendingEdits.get(editKey);
     pendingEdits.delete(editKey);
-    const p = store.get(pid);
+    const p = await store.get(pid);
 
     if (p && p.status === "pending") {
       const result = await switchboard.send(p.sender, text);
       if (result.ok) {
-        store.resolve(pid, "sent", slackUser);
+        await store.resolve(pid, "sent", slackUser);
         await approval.slackResolve(channel, threadTs, "sent", slackUser);
         await fetch("https://slack.com/api/chat.postMessage", {
           method: "POST",
@@ -247,13 +258,7 @@ app.post("/slack-events", async (req, res) => {
     }
   }
 
-  res.json({ ok: true });
+  return c.json({ ok: true });
 });
 
-const PORT = parseInt(process.env.PORT ?? "8080", 10);
-
-const server = app.listen(PORT, () => {
-  console.log(`reply-desk listening on http://127.0.0.1:${PORT}`);
-});
-
-export { server };
+export default app;

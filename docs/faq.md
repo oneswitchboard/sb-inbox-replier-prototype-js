@@ -32,37 +32,37 @@ Yes. Tap **Edit** in Slack — the bot opens a thread asking for your replacemen
 
 ### "401 bad webhook credentials" when testing
 
-Your server and Switchboard have different webhook credentials. Make sure the `WEBHOOK_USER` and `WEBHOOK_PASSWORD` in your `.env` match what Switchboard is sending.
+Your Worker and Switchboard have different webhook credentials. Make sure the `WEBHOOK_USER`/`WEBHOOK_PASSWORD` secrets (`wrangler secret put`) match what Switchboard is sending — you'll need to redeploy after changing either.
 
 ### Slack buttons don't do anything
 
 - Make sure **Interactivity** is turned on in your Slack app settings
-- Check that the Request URL is `https://<YOUR_SERVER_URL>/slack-interactions`
-- Verify your server is running, and ngrok as well if you are running it locally.
+- Check that the Request URL is `https://sb-inbox-replier.your-subdomain.workers.dev/slack-interactions` (or your ngrok URL, if testing locally)
+- Check `npx wrangler tail` for errors while tapping a button
 
 ### "Your request URL responded with an HTTP error" when setting up Slack events
 
-Your server needs to be running and reachable via ngrok for Slack to verify the URL. Make sure both `bash run.sh` and `ngrok http 8080` are running before entering the URL.
+The Worker needs to already be deployed (or, for local testing, `bash run.sh` and `ngrok http 8080` both running) before Slack can verify the URL.
 
 ### Draft never appears in Slack
 
-Check the server terminal for errors. Common causes:
+Run `npx wrangler tail` to stream live logs while you send a test text. Common causes:
 - **Switchboard API error**: wrong credentials or base URL. Make sure `SWITCHBOARD_BASE_URL` uses `https://` not `http://`.
 - **Slack API error**: wrong bot token or the bot isn't invited to the channel.
-- **Server not reachable**: make sure ngrok is running and your URL is correct.
+- **D1 error**: make sure `wrangler.toml`'s `database_id` matches a database you actually created with `wrangler d1 create`.
 
 ### "llm_fallback" in the draft text
 
-The Claude API call failed and the bot used a generic fallback draft. Check:
-- `ANTHROPIC_API_KEY` is set correctly in `.env`
-- `USE_LLM=true` is set
+The AI API call failed and the bot used a generic fallback draft. Check:
+- `ANTHROPIC_API_KEY` (or `OPENAI_API_KEY`) is set correctly
+- `USE_LLM` is set to `true`
 - You have API credits remaining
 
 ### Messages aren't sending after I approve
 
-- Check that `SWITCHBOARD_LIVE=true` in `.env`
-- Make sure the Switchboard credentials are valid for the environment you're targeting (local vs staging vs prod)
-- Check the server terminal for send errors
+- Check that `SWITCHBOARD_LIVE` is set to `true`
+- Make sure the Switchboard credentials are valid for the environment you're targeting
+- Run `npx wrangler tail` to see send errors
 
 ---
 
@@ -74,7 +74,7 @@ Edit `reply_rules.md` in the project root. See the [Reply Rules Guide](reply-rul
 
 ### How do I change which AI model it uses?
 
-Set `MODEL` in your `.env`. The model string format is `provider:model-name`. Examples:
+Set the `MODEL` secret. The model string format is `provider:model-name`. Examples:
 
 **Anthropic (Claude):**
 - `anthropic:claude-sonnet-4-6` — good balance of speed and quality (default)
@@ -85,7 +85,7 @@ Set `MODEL` in your `.env`. The model string format is `provider:model-name`. Ex
 - `openai:gpt-4o` — fast, high quality
 - `openai:gpt-4o-mini` — cheaper, good for simple replies
 
-Set the corresponding API key for your provider (`ANTHROPIC_API_KEY`, `OPENAI_API_KEY`).
+Set the corresponding API key secret for your provider (`ANTHROPIC_API_KEY`, `OPENAI_API_KEY`), then redeploy.
 
 ### Does it coalesce rapid-fire messages into one draft?
 
@@ -93,7 +93,7 @@ Yes, by default — see [Burst debouncing](../README.md#burst-debouncing) in the
 
 ### Can I use a different Slack channel?
 
-Change `SLACK_CHANNEL_ID` in `.env` to the new channel's ID. Make sure the bot is invited to that channel too (`/invite @Reply Desk`).
+Set the `SLACK_CHANNEL_ID` secret to the new channel's ID and redeploy. Make sure the bot is invited to that channel too (`/invite @Reply Desk`).
 
 ### Can I use this with multiple phone numbers?
 
@@ -105,19 +105,21 @@ Yes — all inbound messages route through the same server regardless of the `to
 
 ### Where does the data live?
 
-- **Pending drafts**: SQLite database (`pending.db` in the project root). This is the queue of drafts awaiting approval.
-- **Reply rules**: `reply_rules.md` in the project root.
-- **Credentials**: `.env` file (never committed to git).
+- **Pending drafts**: D1 (Cloudflare's managed SQLite). This is the queue of drafts awaiting approval — it has to be a real database rather than a local file, since Worker invocations have no persistent disk between requests.
+- **Reply rules**: `reply_rules.md` in the project root, bundled into the Worker as text at deploy time.
+- **Credentials**: Worker secrets, set via `wrangler secret put` (or `.dev.vars` locally — never committed to git).
 - **Conversation history**: fetched live from Switchboard's API each time a draft is needed. Nothing is stored locally.
 
-### What happens if the server crashes?
+### What happens if a request fails partway through?
 
-- Pending drafts in SQLite survive a restart — the database file (`pending.db`) is on disk.
-- Any message that arrived during downtime won't have triggered a draft. Switchboard may retry the webhook depending on your configuration.
+- Pending drafts already written to D1 survive — the database isn't tied to any one request's lifetime.
+- Any message that arrived during the failure won't have triggered a draft. Switchboard may retry the webhook depending on your configuration.
+- The "Edit" flow's in-memory map of "which Slack thread maps to which draft" only lives within one Worker isolate — if the follow-up message lands on a different isolate, the mapping won't be found. Rare for a low-traffic bot, but a known limitation.
+
 ### Is this production-ready?
 
-It's a working prototype meant to run on your own machine. If you want to take it further, you'd want:
+It's a working prototype. If you want to take it further, you'd want:
 - Retry logic and idempotency on sends
-- Postgres instead of SQLite, if you move it off your local machine
+- A durable (D1-backed) version of the edit-thread tracking mentioned above
 - Rate limiting and cost metering
 - Proper logging and monitoring

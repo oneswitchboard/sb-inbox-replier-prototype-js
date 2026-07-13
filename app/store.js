@@ -1,13 +1,21 @@
-import Database from "better-sqlite3";
 import { randomUUID } from "crypto";
 import { settings } from "./config.js";
 
-const dbPath = settings.dbUrl.replace(/^sqlite:\/\/\//, "");
-const db = new Database(dbPath);
-db.pragma("journal_mode = WAL");
+// D1 (like Workers bindings generally) is only reachable via the fetch
+// handler's `env` parameter — setDb() is called once per request from
+// main.js's middleware so the rest of this file can keep referencing a
+// plain module-level handle, same shape as the other branches' store.js.
+let db = null;
 
-export function initDb() {
-  db.exec(`
+export function setDb(d1) {
+  db = d1;
+}
+
+let initialized = false;
+
+export async function initDb() {
+  if (initialized) return;
+  await db.prepare(`
     CREATE TABLE IF NOT EXISTS pending (
       id TEXT PRIMARY KEY,
       sender TEXT NOT NULL,
@@ -23,17 +31,8 @@ export function initDb() {
       slack_ts TEXT DEFAULT '',
       created_at TEXT DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now'))
     )
-  `);
-
-  // CREATE TABLE IF NOT EXISTS is a no-op on a pre-existing pending.db from
-  // before these columns existed — add them if a prior version left them out.
-  const columns = new Set(db.prepare("PRAGMA table_info(pending)").all().map((c) => c.name));
-  if (!columns.has("slack_channel")) {
-    db.exec("ALTER TABLE pending ADD COLUMN slack_channel TEXT DEFAULT ''");
-  }
-  if (!columns.has("slack_ts")) {
-    db.exec("ALTER TABLE pending ADD COLUMN slack_ts TEXT DEFAULT ''");
-  }
+  `).run();
+  initialized = true;
 }
 
 // Debounces in the DB itself: if a still-pending draft from this sender was
@@ -41,71 +40,66 @@ export function initDb() {
 // starting a fresh draft (the caller re-drafts against the combined text and
 // updates the same Slack message in place). Otherwise falls back to the
 // existing behavior of superseding any older, still-unactioned draft.
-export function addPending(sender, toNumber, text) {
-  const recent = db
-    .prepare(
-      `SELECT * FROM pending
-       WHERE sender = ? AND status = 'pending'
-         AND (julianday('now') - julianday(created_at)) * 86400.0 <= ?
-       ORDER BY created_at DESC LIMIT 1`
-    )
-    .get(sender, settings.debounceSeconds);
+export async function addPending(sender, toNumber, text) {
+  const { results } = await db.prepare(
+    `SELECT * FROM pending
+     WHERE sender = ? AND status = 'pending'
+       AND (julianday('now') - julianday(created_at)) * 86400.0 <= ?
+     ORDER BY created_at DESC LIMIT 1`
+  ).bind(sender, settings.debounceSeconds).all();
+  const recent = results[0];
 
   if (recent) {
     const inbound = `${recent.inbound} | ${text}`;
-    db.prepare("UPDATE pending SET inbound = ?, to_number = ? WHERE id = ?").run(
-      inbound, toNumber, recent.id
-    );
-    return { ...get(recent.id), merged: true };
+    await db.prepare("UPDATE pending SET inbound = ?, to_number = ? WHERE id = ?")
+      .bind(inbound, toNumber, recent.id).run();
+    return { ...(await get(recent.id)), merged: true };
   }
 
-  const existing = db
-    .prepare("SELECT id FROM pending WHERE sender = ? AND status = 'pending'")
-    .all(sender);
+  const { results: existing } = await db.prepare(
+    "SELECT id FROM pending WHERE sender = ? AND status = 'pending'"
+  ).bind(sender).all();
 
   const id = randomUUID().replace(/-/g, "").slice(0, 12);
   const last4 = sender.length >= 4 ? sender.slice(-4) : "????";
 
   for (const old of existing) {
-    db.prepare("UPDATE pending SET status = 'dismissed' WHERE id = ?").run(old.id);
+    await db.prepare("UPDATE pending SET status = 'dismissed' WHERE id = ?").bind(old.id).run();
   }
 
-  db.prepare(
+  await db.prepare(
     "INSERT INTO pending (id, sender, to_number, last4, inbound, superseded) VALUES (?, ?, ?, ?, ?, ?)"
-  ).run(id, sender, toNumber, last4, text, existing.length > 0 ? 1 : 0);
+  ).bind(id, sender, toNumber, last4, text, existing.length > 0 ? 1 : 0).run();
 
-  return { ...get(id), merged: false };
+  return { ...(await get(id)), merged: false };
 }
 
-export function setSlackRef(pid, channel, ts) {
-  db.prepare("UPDATE pending SET slack_channel = ?, slack_ts = ? WHERE id = ?").run(
-    channel, ts, pid
-  );
+export async function setSlackRef(pid, channel, ts) {
+  await db.prepare("UPDATE pending SET slack_channel = ?, slack_ts = ? WHERE id = ?")
+    .bind(channel, ts, pid).run();
   return get(pid);
 }
 
-export function setDraft(pid, text) {
-  db.prepare("UPDATE pending SET draft = ? WHERE id = ?").run(text.trim(), pid);
+export async function setDraft(pid, text) {
+  await db.prepare("UPDATE pending SET draft = ? WHERE id = ?").bind(text.trim(), pid).run();
   return get(pid);
 }
 
-export function get(pid) {
-  const row = db.prepare("SELECT * FROM pending WHERE id = ?").get(pid);
+export async function get(pid) {
+  const row = await db.prepare("SELECT * FROM pending WHERE id = ?").bind(pid).first();
   if (!row) return null;
   return { ...row, superseded: !!row.superseded };
 }
 
-export function listPending() {
-  return db
-    .prepare("SELECT * FROM pending WHERE status = 'pending'")
-    .all()
-    .map((row) => ({ ...row, superseded: !!row.superseded }));
+export async function listPending() {
+  const { results } = await db.prepare("SELECT * FROM pending WHERE status = 'pending'").all();
+  return results.map((row) => ({ ...row, superseded: !!row.superseded }));
 }
 
-export function resolve(pid, status, resolvedBy = "") {
+export async function resolve(pid, status, resolvedBy = "") {
   const now = new Date().toISOString();
-  db.prepare(
+  await db.prepare(
     "UPDATE pending SET status = ?, resolved_by = ?, resolved_at = ? WHERE id = ?"
-  ).run(status, resolvedBy, now, pid);
+  ).bind(status, resolvedBy, now, pid).run();
   return get(pid);
 }

@@ -1,10 +1,8 @@
-import { readFileSync } from "fs";
-import { resolve, dirname } from "path";
-import { fileURLToPath } from "url";
+// Workers has no filesystem — wrangler.toml's [[rules]] entry bundles this
+// file's text in at deploy time instead. Editing reply_rules.md and
+// redeploying still requires no code changes, same as the other branches.
+import RULES from "../reply_rules.md";
 import { settings } from "./config.js";
-
-const __dirname = dirname(fileURLToPath(import.meta.url));
-const RULES = readFileSync(resolve(__dirname, "..", "reply_rules.md"), "utf-8");
 
 function formatContext(inbound, history) {
   const lines = [...history]

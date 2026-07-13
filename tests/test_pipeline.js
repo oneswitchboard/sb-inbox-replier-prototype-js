@@ -6,37 +6,48 @@
  * debounce-merging rapid messages from the same sender into one draft, and
  * superseding a stale draft once the debounce window has passed.
  *
+ * This branch's app is a Hono Worker, so these tests call it directly via
+ * Hono's app.request() test client (no real HTTP server, no wrangler dev
+ * needed) — env vars/D1 are passed as the third argument, same shape a real
+ * Worker invocation would get. D1 is faked with an in-memory node:sqlite
+ * database (see fake-d1.js): D1 and node:sqlite are both SQLite under the
+ * hood, just with different client APIs, so the real SQL in app/store.js is
+ * exercised for real.
+ *
  * Run with:
  *   npm test
  * or directly:
  *   node --test tests/test_pipeline.js
  */
-import { describe, it, before, after } from "node:test";
+import { describe, it } from "node:test";
 import assert from "node:assert/strict";
-import { unlinkSync } from "node:fs";
+import { register } from "node:module";
+import { createFakeD1 } from "./fake-d1.js";
 
-// Force safe values regardless of a developer's real .env, so tests never hit
-// a live Switchboard account or post real messages into a real Slack channel.
-// DEBOUNCE_SECONDS is pinned short so debounce-window tests stay fast. PORT=0
-// binds an OS-assigned free port so tests don't clash with a real dev server
-// already running on :8080.
-process.env.DB_URL = "sqlite:///test_pending.db";
-process.env.SWITCHBOARD_LIVE = "false";
-process.env.SWITCHBOARD_ACCOUNT_ID = "";
-process.env.SWITCHBOARD_SECRET_KEY = "";
-process.env.SLACK_BOT_TOKEN = "";
-process.env.SLACK_CHANNEL_ID = "";
-process.env.USE_LLM = "false";
-process.env.PORT = "0";
-process.env.DEBOUNCE_SECONDS = "0.2";
+// Lets app/drafting.js's `import RULES from "../reply_rules.md"` (which only
+// esbuild/Wrangler understands natively) also work under plain `node --test`.
+register("./md-loader.mjs", import.meta.url);
 
-const { app, server } = await import("../app/main.js");
-const { settings } = await import("../app/config.js");
+const { app } = await import("../app/main.js");
 
-const BASE = `http://127.0.0.1:${server.address().port}`;
-const AUTH = Buffer.from(
-  `${settings.webhookUser}:${settings.webhookPassword}`
-).toString("base64");
+// Force safe values regardless of a developer's real .dev.vars, so tests
+// never hit a live Switchboard account or post real messages into a real
+// Slack channel. DEBOUNCE_SECONDS is pinned short so debounce-window tests
+// stay fast.
+const ENV = {
+  WEBHOOK_USER: "openclaw",
+  WEBHOOK_PASSWORD: "changeme",
+  SWITCHBOARD_LIVE: "false",
+  SWITCHBOARD_ACCOUNT_ID: "",
+  SWITCHBOARD_SECRET_KEY: "",
+  SLACK_BOT_TOKEN: "",
+  SLACK_CHANNEL_ID: "",
+  USE_LLM: "false",
+  DEBOUNCE_SECONDS: "0.2",
+  DB: createFakeD1(),
+};
+
+const AUTH = Buffer.from(`${ENV.WEBHOOK_USER}:${ENV.WEBHOOK_PASSWORD}`).toString("base64");
 
 async function wh(text, overrides = {}) {
   const obj = {
@@ -46,30 +57,29 @@ async function wh(text, overrides = {}) {
     message_direction: "inbound",
     ...overrides,
   };
-  return fetch(`${BASE}/webhook`, {
-    method: "POST",
-    headers: {
-      "Content-Type": "application/json",
-      Authorization: `Basic ${AUTH}`,
+  return app.request(
+    "/webhook",
+    {
+      method: "POST",
+      headers: { "Content-Type": "application/json", Authorization: `Basic ${AUTH}` },
+      body: JSON.stringify({ data: [{ object: obj }] }),
     },
-    body: JSON.stringify({ data: [{ object: obj }] }),
-  });
+    ENV
+  );
 }
 
-after(() => {
-  server.close();
-  try {
-    unlinkSync("test_pending.db");
-  } catch {}
-});
+async function getPending() {
+  const res = await app.request("/pending", {}, ENV);
+  return res.json();
+}
 
 describe("pipeline", () => {
   it("basic auth required", async () => {
-    const res = await fetch(`${BASE}/webhook`, {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: "{}",
-    });
+    const res = await app.request(
+      "/webhook",
+      { method: "POST", headers: { "Content-Type": "application/json" }, body: "{}" },
+      ENV
+    );
     assert.equal(res.status, 401);
   });
 
@@ -78,7 +88,7 @@ describe("pipeline", () => {
     assert.equal(res.status, 200);
     const body = await res.json();
     assert.equal(body.buffered, 0);
-    const pending = await (await fetch(`${BASE}/pending`)).json();
+    const pending = await getPending();
     assert.equal(pending.length, 0);
   });
 
@@ -86,49 +96,49 @@ describe("pipeline", () => {
     const res = await wh("Hello, what are your hours?");
     const body = await res.json();
     assert.equal(body.buffered, 1);
-    const pending = await (await fetch(`${BASE}/pending`)).json();
+    const pending = await getPending();
     assert.equal(pending.length, 1);
     const pid = pending[0].id;
     assert.ok(pending[0].draft);
 
-    const approveRes = await fetch(`${BASE}/approve/${pid}`, { method: "POST" });
+    const approveRes = await app.request(`/approve/${pid}`, { method: "POST" }, ENV);
     const approveBody = await approveRes.json();
     assert.ok(approveBody.ok);
     assert.equal(approveBody.sent.dry_run, true);
 
-    const afterPending = await (await fetch(`${BASE}/pending`)).json();
+    const afterPending = await getPending();
     assert.equal(afterPending.length, 0);
   });
 
   it("ignore does not send", async () => {
     await wh("random question");
-    const pending = await (await fetch(`${BASE}/pending`)).json();
+    const pending = await getPending();
     const pid = pending[0].id;
 
-    const ignoreRes = await fetch(`${BASE}/ignore/${pid}`, { method: "POST" });
+    const ignoreRes = await app.request(`/ignore/${pid}`, { method: "POST" }, ENV);
     const ignoreBody = await ignoreRes.json();
     assert.equal(ignoreBody.dismissed, pid);
 
-    const afterPending = await (await fetch(`${BASE}/pending`)).json();
+    const afterPending = await getPending();
     assert.equal(afterPending.length, 0);
   });
 
   it("rapid messages from the same sender merge into one draft", async () => {
     await wh("first message", { from_number: "+17175559999" });
     await wh("second message", { from_number: "+17175559999" });
-    const pending = await (await fetch(`${BASE}/pending`)).json();
+    const pending = await getPending();
     assert.equal(pending.length, 1);
     assert.equal(pending[0].superseded, false);
     assert.equal(pending[0].inbound, "first message | second message");
 
-    await fetch(`${BASE}/ignore/${pending[0].id}`, { method: "POST" });
+    await app.request(`/ignore/${pending[0].id}`, { method: "POST" }, ENV);
   });
 
   it("supersedes once the debounce window has passed", async () => {
     await wh("third message", { from_number: "+17175558888" });
     await new Promise((r) => setTimeout(r, 300));
     await wh("fourth message", { from_number: "+17175558888" });
-    const pending = await (await fetch(`${BASE}/pending`)).json();
+    const pending = await getPending();
     assert.equal(pending.length, 1);
     assert.equal(pending[0].superseded, true);
     assert.equal(pending[0].inbound, "fourth message");

@@ -1,0 +1,17 @@
+name = "sb-inbox-replier"
+main = "app/main.js"
+compatibility_date = "2024-09-23"
+compatibility_flags = ["nodejs_compat"]
+
+[[d1_databases]]
+binding = "DB"
+database_name = "reply-desk"
+database_id = "REPLACE_WITH_YOUR_D1_DATABASE_ID"
+
+# reply_rules.md is bundled in as plain text at deploy time — edit the file
+# and redeploy, no code changes needed. Needs a wildcard glob (an exact
+# filename here silently fails to match esbuild's loader resolution).
+[[rules]]
+type = "Text"
+globs = ["**/*.md"]
+fallthrough = true
