@@ -146,6 +146,26 @@ Once you're happy with the test: set `SWITCHBOARD_LIVE=true` in `.env`, restart 
 
 See the [Reply Rules Guide](docs/reply-rules-guide.md) for a full walkthrough and examples.
 
+## Burst debouncing (optional)
+
+By default, every inbound message drafts a reply immediately. If you want rapid-fire texts from the same sender (e.g. "Hi" then "Are you open?" a few seconds apart) coalesced into one draft instead, turn on Redis-backed debouncing — it's already built into `app/debounce.js`, just needs Redis running:
+
+1. Get Redis running locally:
+   - **macOS (Homebrew):** `brew install redis && brew services start redis` (runs in the background), or run `redis-server` in its own terminal and leave it open
+   - **Docker:** `docker run -p 6379:6379 redis`
+   - **Hosted:** a free tier like [Upstash](https://upstash.com) works too — just point `REDIS_URL` at it
+
+   Check it's up with `redis-cli ping` — it should reply `PONG`.
+
+2. Add to `.env`:
+
+```bash
+REDIS_URL=redis://localhost:6379
+DEBOUNCE_SECONDS=30   # optional, defaults to 30 — should be longer than the gaps between a real user's texts
+```
+
+3. Restart the server (`node --watch` doesn't pick up `.env` changes automatically). Leave `REDIS_URL` unset to keep the default behavior (draft immediately, no Redis required).
+
 ## Running tests
 
 ```bash
@@ -175,7 +195,6 @@ npm test
 
 - [Reply Rules Guide](docs/reply-rules-guide.md) — how to customize the bot's behavior
 - [FAQ & Troubleshooting](docs/faq.md) — common issues and answers
-- [Redis Debouncing](docs/redis-debounce.md) — optional burst coalescing, set `REDIS_URL` to enable
 
 ## Making it your own
 

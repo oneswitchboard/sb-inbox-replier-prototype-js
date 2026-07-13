@@ -16,13 +16,16 @@ import assert from "node:assert/strict";
 import { unlinkSync } from "node:fs";
 
 // Force safe values regardless of a developer's real .env, so tests never hit
-// a live Switchboard account or post real messages into a real Slack channel.
+// a live Switchboard account, post real messages into a real Slack channel,
+// or wait on debounce timers (the tests assume each webhook drafts a reply
+// immediately, which only holds with REDIS_URL unset).
 process.env.DB_URL = "sqlite:///test_pending.db";
 process.env.SWITCHBOARD_LIVE = "false";
 process.env.SWITCHBOARD_ACCOUNT_ID = "";
 process.env.SWITCHBOARD_SECRET_KEY = "";
 process.env.SLACK_BOT_TOKEN = "";
 process.env.SLACK_CHANNEL_ID = "";
+process.env.REDIS_URL = "";
 process.env.USE_LLM = "false";
 
 const { app, server } = await import("../app/main.js");
