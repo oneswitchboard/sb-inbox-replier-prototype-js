@@ -9,13 +9,21 @@
  * Run with:
  *   npm test
  * or directly:
- *   DB_URL=sqlite:///test_pending.db node --test tests/test_pipeline.js
+ *   node --test tests/test_pipeline.js
  */
 import { describe, it, before, after } from "node:test";
 import assert from "node:assert/strict";
 import { unlinkSync } from "node:fs";
 
+// Force safe values regardless of a developer's real .env, so tests never hit
+// a live Switchboard account or post real messages into a real Slack channel.
 process.env.DB_URL = "sqlite:///test_pending.db";
+process.env.SWITCHBOARD_LIVE = "false";
+process.env.SWITCHBOARD_ACCOUNT_ID = "";
+process.env.SWITCHBOARD_SECRET_KEY = "";
+process.env.SLACK_BOT_TOKEN = "";
+process.env.SLACK_CHANNEL_ID = "";
+process.env.USE_LLM = "false";
 
 const { app, server } = await import("../app/main.js");
 const { settings } = await import("../app/config.js");

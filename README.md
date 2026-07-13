@@ -34,12 +34,16 @@ This prototype is designed to run locally on your own machine, using ngrok to ex
 
 ```bash
 git clone <repo-url> && cd sb-inbox-replier-prototype-js
-bash run.sh   # installs node_modules, starts on :8080 with --watch
+npm install
 ```
 
 ### 2. Configure `.env`
 
-Copy `.env.example` to `.env` and fill in:
+Copy `.env.example` to `.env` and fill in — do this before starting the server, since it reads `.env` on startup:
+
+```bash
+cp .env.example .env
+```
 
 ```bash
 # Inbound webhook auth (Switchboard will send these when POSTing to your webhook)
@@ -65,14 +69,32 @@ SLACK_CHANNEL_ID=C...
 DB_URL=sqlite:///pending.db
 ```
 
-### 3. Create a Slack bot
+### 3. Start the server
+
+```bash
+bash run.sh   # starts on :8080 with --watch, re-reads .env each restart
+```
+
+Leave this running — you'll come back and restart it after adding your Slack credentials below.
+
+### 4. Expose your server with ngrok
+
+```bash
+ngrok http 8080
+# or with a free static domain (recommended — URL stays the same across restarts):
+ngrok http --domain=your-static-domain.ngrok-free.app 8080
+```
+
+> **Note:** with a free static domain, your ngrok URL stays the same across restarts, but ngrok and the server both need to keep running on your machine for messages to be received.
+
+### 5. Create a Slack bot
 
 **Option A — App manifest (fastest):**
 
 1. Go to [api.slack.com/apps](https://api.slack.com/apps) → **Create New App** → **From an app manifest**
 2. Pick your workspace → **Next** → switch to the **JSON** tab
 3. Paste the contents of [`docs/slack-app-manifest.json`](docs/slack-app-manifest.json)
-4. Replace `YOUR_SERVER_URL` with your ngrok URL from step 4 (or use a static domain)
+4. Replace `YOUR_SERVER_URL` with your ngrok URL from step 4
 5. **Next** → **Create** → **Install to Workspace** → **Allow**
 6. **OAuth & Permissions** → copy the **Bot User OAuth Token** (`xoxb-...`) → `SLACK_BOT_TOKEN` in `.env`
 
@@ -91,7 +113,7 @@ DB_URL=sqlite:///pending.db
 5. In the left sidebar, go to **Event Subscriptions**:
    - Toggle **On**
    - Set Request URL to: `https://<YOUR_SERVER_URL>/slack-events`
-     *(your server and ngrok must be running for Slack to verify this URL)*
+     *(your server and ngrok must be running for Slack to verify this URL — they should be, from steps 3-4)*
    - Under **Subscribe to bot events**, add: `message.channels`
    - Click **Save Changes**
    - If prompted, **reinstall the app** to the workspace
@@ -100,29 +122,23 @@ DB_URL=sqlite:///pending.db
 
 6. In Slack, invite the bot to your channel: `/invite @Reply Desk`
 7. Get your **channel ID**: right-click the channel name → **View channel details** → copy the ID at the bottom
+8. Paste `SLACK_BOT_TOKEN` and `SLACK_CHANNEL_ID` into `.env`, then restart the server (Ctrl+C, then `bash run.sh` again) so it picks them up
 
-### 4. Expose your server with ngrok
-
-```bash
-ngrok http 8080
-# or with a free static domain (recommended — URL stays the same across restarts):
-ngrok http --domain=your-static-domain.ngrok-free.app 8080
-```
-
-> **Note:** with a free static domain, your ngrok URL stays the same across restarts, but ngrok and the server both need to keep running on your machine for messages to be received.
-
-### 5. Configure Switchboard inbound webhook
+### 6. Configure Switchboard inbound webhook
 
 In Switchboard, set your inbound message webhook to:
 - URL: `https://<YOUR_SERVER_URL>/webhook`
 - Auth: Basic auth with your `WEBHOOK_USER` / `WEBHOOK_PASSWORD`
 
-### 6. Test it
+### 7. Test it
 
-1. Start the server: `bash run.sh`
-2. Send a real text to your Switchboard number
-3. A draft should appear in your Slack channel with **Approve**, **Edit**, and **Ignore** buttons
-4. With `SWITCHBOARD_LIVE=false`, approving logs the send but doesn't actually deliver it
+1. Send a real text to your Switchboard number
+2. A draft should appear in your Slack channel with **Approve**, **Edit**, and **Ignore** buttons
+3. With `SWITCHBOARD_LIVE=false`, approving logs the send but doesn't actually deliver it
+
+### 8. Go live
+
+Once you're happy with the test: set `SWITCHBOARD_LIVE=true` in `.env`, restart the server, and approving a draft will send it for real.
 
 ## Customizing reply rules
 
@@ -157,7 +173,6 @@ npm test
 
 ## Docs
 
-- [Local Development](docs/quickstart.md) — step-by-step setup on your own machine with ngrok
 - [Reply Rules Guide](docs/reply-rules-guide.md) — how to customize the bot's behavior
 - [FAQ & Troubleshooting](docs/faq.md) — common issues and answers
 - [Redis Debouncing](docs/redis-debounce.md) — optional burst coalescing, set `REDIS_URL` to enable

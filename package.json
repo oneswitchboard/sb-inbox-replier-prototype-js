@@ -7,7 +7,7 @@
   "scripts": {
     "start": "node app/main.js",
     "dev": "node --watch app/main.js",
-    "test": "DB_URL=sqlite:///test_pending.db node --test tests/test_pipeline.js"
+    "test": "node --test tests/test_pipeline.js"
   },
   "dependencies": {
     "@anthropic-ai/sdk": "^0.39.0",
