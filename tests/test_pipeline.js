@@ -6,7 +6,9 @@
  * superseding a stale draft when a newer message arrives from the same
  * sender.
  *
- * Run directly with:
+ * Run with:
+ *   npm test
+ * or directly:
  *   DB_URL=sqlite:///test_pending.db node --test tests/test_pipeline.js
  */
 import { describe, it, before, after } from "node:test";

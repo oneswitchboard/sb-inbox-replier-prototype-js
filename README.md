@@ -126,7 +126,7 @@ In Switchboard, set your inbound message webhook to:
 
 ## Customizing reply rules
 
-Edit `reply_rules.md` in the project root to control the bot's persona, tone, and guardrails. This is where you tell the AI who it is, what facts it can share, and what's off-limits.
+**This is the most important thing to configure.** Edit `reply_rules.md` in the project root to control the bot's persona, tone, and guardrails. This is where you tell the AI who it is, what facts it can share, and what's off-limits.
 
 See the [Reply Rules Guide](docs/reply-rules-guide.md) for a full walkthrough and examples.
 
