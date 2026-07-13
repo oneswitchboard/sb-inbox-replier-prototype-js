@@ -17,7 +17,9 @@ import { unlinkSync } from "node:fs";
 
 // Force safe values regardless of a developer's real .env, so tests never hit
 // a live Switchboard account or post real messages into a real Slack channel.
-// DEBOUNCE_SECONDS is pinned short so debounce-window tests stay fast.
+// DEBOUNCE_SECONDS is pinned short so debounce-window tests stay fast. PORT=0
+// binds an OS-assigned free port so tests don't clash with a real dev server
+// already running on :8080.
 process.env.DB_URL = "sqlite:///test_pending.db";
 process.env.SWITCHBOARD_LIVE = "false";
 process.env.SWITCHBOARD_ACCOUNT_ID = "";
@@ -25,6 +27,7 @@ process.env.SWITCHBOARD_SECRET_KEY = "";
 process.env.SLACK_BOT_TOKEN = "";
 process.env.SLACK_CHANNEL_ID = "";
 process.env.USE_LLM = "false";
+process.env.PORT = "0";
 process.env.DEBOUNCE_SECONDS = "0.2";
 
 const { app, server } = await import("../app/main.js");
