@@ -17,6 +17,14 @@ Switchboard webhook → Express → compliance drop → AI draft
 4. The draft appears in your Slack channel with **Approve**, **Edit**, and **Ignore** buttons
 5. You tap Approve → the reply sends. That's it.
 
+## Customizing reply rules
+
+**Do this before you run it for real.** `reply_rules.md` ships with an example persona (a dog named Lincoln running for Municipal Mousecatcher) so there's something concrete to look at — it is not meant to go live as-is. Edit `reply_rules.md` in the project root to control the bot's persona, tone, and guardrails: who it is, what facts it can share, and what's off-limits. If you skip this step, every draft you're asked to approve will confidently be written as Lincoln the mousecatcher-candidate dog — easy to catch since nothing sends without your approval, but a sign you forgot this step.
+
+If you want to keep your customized rules under version control, fork this repo first (top-right **Fork** button on GitHub) rather than editing a clone with no remote of your own.
+
+See the [Reply Rules Guide](docs/reply-rules-guide.md) for a full walkthrough and examples.
+
 ## Getting started
 
 This prototype is designed to run locally on your own machine, using ngrok to expose it to Switchboard and Slack. Follow the setup below.
@@ -139,12 +147,6 @@ In Switchboard, set your inbound message webhook to:
 ### 8. Go live
 
 Once you're happy with the test: set `SWITCHBOARD_LIVE=true` in `.env`, restart the server, and approving a draft will send it for real.
-
-## Customizing reply rules
-
-**This is the most important thing to configure.** Edit `reply_rules.md` in the project root to control the bot's persona, tone, and guardrails. This is where you tell the AI who it is, what facts it can share, and what's off-limits.
-
-See the [Reply Rules Guide](docs/reply-rules-guide.md) for a full walkthrough and examples.
 
 ## Burst debouncing
 
