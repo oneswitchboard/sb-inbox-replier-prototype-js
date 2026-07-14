@@ -21,6 +21,8 @@ Switchboard webhook → Express (on Vercel) → compliance drop → AI draft
 
 **Do this before you deploy for real.** `reply_rules.md` ships with an example persona (a dog named Lincoln running for Municipal Mousecatcher) so there's something concrete to look at — it is not meant to go live as-is. Edit `reply_rules.md` in the project root to control the bot's persona, tone, and guardrails: who it is, what facts it can share, and what's off-limits. If you skip this step, every draft you're asked to approve will confidently be written as Lincoln the mousecatcher-candidate dog — easy to catch since nothing sends without your approval, but a sign you forgot this step.
 
+You'll need your own fork of this repo to actually save and deploy these edits — see "Fork this repo" under [Deploy to Vercel → 2. Deploy to Vercel](#2-deploy-to-vercel) below.
+
 See the [Reply Rules Guide](docs/reply-rules-guide.md) for a full walkthrough and examples.
 
 ## Getting started
@@ -49,7 +51,9 @@ This branch deploys straight to [Vercel](https://vercel.com) — Express runs as
 
 ### 2. Deploy to Vercel
 
-1. Push this branch to your own GitHub repo (or fork). If your repo is under a GitHub **organization** (not your personal account), Vercel's GitHub App needs to be authorized for that org specifically — a personal-account authorization doesn't extend to org-owned repos. Check `github.com/organizations/<org>/settings/installations` for whether "Vercel" is listed there; if not, that's usually why the repo doesn't show up when importing.
+1. **Fork this repo** on GitHub (top-right **Fork** button) — you'll need your own copy to connect to Vercel and push your own changes to (like your customized `reply_rules.md`). Your fork will include this branch along with everything else.
+
+   If you fork into a GitHub **organization** (not your personal account), Vercel's GitHub App needs to be authorized for that org specifically — a personal-account authorization doesn't extend to org-owned repos. Check `github.com/organizations/<org>/settings/installations` for whether "Vercel" is listed there; if not, that's usually why the repo doesn't show up when importing.
 
 2. Go to [vercel.com/new](https://vercel.com/new) → **Import** the repo.
 
