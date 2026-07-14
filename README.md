@@ -17,6 +17,20 @@ Switchboard webhook → Express (on Vercel) → compliance drop → AI draft
 4. The draft appears in your Slack channel with **Approve**, **Edit**, and **Ignore** buttons
 5. You tap Approve → the reply sends. That's it.
 
+## Customizing reply rules
+
+**Do this before you deploy for real.** `reply_rules.md` ships with an example persona (a dog named Lincoln running for Municipal Mousecatcher) so there's something concrete to look at — it is not meant to go live as-is. Edit `reply_rules.md` in the project root to control the bot's persona, tone, and guardrails: who it is, what facts it can share, and what's off-limits. If you skip this step, your bot will confidently reply to real customers as Lincoln the mousecatcher-candidate dog.
+
+See the [Reply Rules Guide](docs/reply-rules-guide.md) for a full walkthrough and examples.
+
+## Making it your own
+
+This is a starting point, not a finished product. Some ideas for what to build on top:
+
+- **Different approval surfaces** — swap Slack for Teams, Discord, email, or a custom web UI
+- **Multiple phone numbers** — route different numbers to different rules or channels
+- **Production hardening** — retry logic and idempotency on sends, rate limiting, proper logging and monitoring
+
 ## Getting started
 
 This branch deploys straight to [Vercel](https://vercel.com) — Express runs as a single serverless function ([`api/index.js`](api/index.js)), and drafts persist in Postgres instead of the local SQLite file the `main` branch uses (serverless functions have no persistent disk between invocations).
@@ -130,12 +144,6 @@ In Switchboard, set your inbound message webhook to:
 
 Once you're happy with the test: set `SWITCHBOARD_LIVE=true` in Vercel's env vars, redeploy, and approving a draft will send it for real.
 
-## Customizing reply rules
-
-**This is the most important thing to configure.** Edit `reply_rules.md` in the project root to control the bot's persona, tone, and guardrails. This is where you tell the AI who it is, what facts it can share, and what's off-limits.
-
-See the [Reply Rules Guide](docs/reply-rules-guide.md) for a full walkthrough and examples.
-
 ## Burst debouncing
 
 If someone sends a few texts in quick succession (e.g. "Hi" then "Are you open?" a few seconds apart), those get folded into a single draft instead of one draft per message — no extra setup or services required. It works by checking, on each inbound message, whether there's already a still-pending (unapproved) draft from that sender younger than `DEBOUNCE_SECONDS`; if so, the new text is appended and the draft is regenerated in place (same Slack message, updated). If not — either there's no pending draft, or the last one has aged past the window — it starts a fresh draft as usual.
@@ -181,11 +189,3 @@ Point at a different database with `TEST_DB_URL` (defaults to `postgres://localh
 
 - [Reply Rules Guide](docs/reply-rules-guide.md) — how to customize the bot's behavior
 - [FAQ & Troubleshooting](docs/faq.md) — common issues and answers
-
-## Making it your own
-
-This is a starting point. Some ideas for what to build on top:
-
-- **Different approval surfaces** — swap Slack for Teams, Discord, email, or a custom web UI
-- **Multiple phone numbers** — route different numbers to different rules or channels
-- **Production hardening** — retry logic and idempotency on sends, rate limiting, proper logging and monitoring
