@@ -44,6 +44,10 @@ Your server and Switchboard have different webhook credentials. Make sure the `W
 
 Vercel needs to have already deployed successfully, and the env vars need to be set, before Slack can verify the URL. If testing locally, both `bash run.sh` and `ngrok http 8080` need to be running before entering the URL.
 
+### "Your URL didn't respond with the value of the challenge parameter" — and nothing shows up in the logs at all
+
+You're almost certainly using a per-deployment URL (e.g. `your-project-abc123.vercel.app`) instead of the production domain (e.g. `your-project.vercel.app`, listed under **Domains** in the project overview). Vercel's Deployment Protection blocks unauthenticated requests — including Slack's and Switchboard's webhook calls — to per-deployment URLs by default, only leaving the production domain public. Since the request gets blocked before reaching your code, it won't show up in Vercel's function logs either, which is the telltale sign this is the cause rather than a bug in the app. Switch the Slack (and Switchboard) URLs to the production domain and retry.
+
 ### Draft never appears in Slack
 
 Check the Vercel function logs (or your local terminal, if testing locally) for errors. Common causes:

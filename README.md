@@ -84,9 +84,11 @@ DEBOUNCE_SECONDS=30
 >
 > You'll get a URL like `https://your-project.vercel.app`.
 
+> **Deployment Protection gotcha:** every Vercel project has (at least) two URLs — a random **per-deployment** URL (e.g. `your-project-abc123.vercel.app`, shown next to each entry in the Deployments tab) and the stable **production domain** (shown under **Domains** in the project overview, e.g. `your-project.vercel.app`, no random suffix). By default, Vercel's Deployment Protection blocks unauthenticated requests to the per-deployment URLs — only the production domain stays public. Slack and Switchboard webhooks are unauthenticated external requests, so if you configure them with a per-deployment URL, they'll be silently blocked before ever reaching your code (you'll see Slack's "Your URL didn't respond with the value of the challenge parameter" error, and **nothing at all** in your Vercel function logs, since the request never reaches the function). **Always use the production domain** (the one under Domains, not the one next to a specific deployment) for the Slack and Switchboard URLs below.
+
 ### 3. Create a Slack bot
 
-Same as any Slack app setup, just point the URLs at your Vercel deployment instead of a local server.
+Same as any Slack app setup, just point the URLs at your Vercel deployment instead of a local server. **Use the production domain, not a per-deployment URL — see the note above.**
 
 **Option A — App manifest (fastest):**
 
