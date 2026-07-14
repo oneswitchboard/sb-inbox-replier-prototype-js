@@ -19,17 +19,9 @@ Switchboard webhook → Express (on Vercel) → compliance drop → AI draft
 
 ## Customizing reply rules
 
-**Do this before you deploy for real.** `reply_rules.md` ships with an example persona (a dog named Lincoln running for Municipal Mousecatcher) so there's something concrete to look at — it is not meant to go live as-is. Edit `reply_rules.md` in the project root to control the bot's persona, tone, and guardrails: who it is, what facts it can share, and what's off-limits. If you skip this step, your bot will confidently reply to real customers as Lincoln the mousecatcher-candidate dog.
+**Do this before you deploy for real.** `reply_rules.md` ships with an example persona (a dog named Lincoln running for Municipal Mousecatcher) so there's something concrete to look at — it is not meant to go live as-is. Edit `reply_rules.md` in the project root to control the bot's persona, tone, and guardrails: who it is, what facts it can share, and what's off-limits. If you skip this step, every draft you're asked to approve will confidently be written as Lincoln the mousecatcher-candidate dog — easy to catch since nothing sends without your approval, but a sign you forgot this step.
 
 See the [Reply Rules Guide](docs/reply-rules-guide.md) for a full walkthrough and examples.
-
-## Making it your own
-
-This is a starting point, not a finished product. Some ideas for what to build on top:
-
-- **Different approval surfaces** — swap Slack for Teams, Discord, email, or a custom web UI
-- **Multiple phone numbers** — route different numbers to different rules or channels
-- **Production hardening** — retry logic and idempotency on sends, rate limiting, proper logging and monitoring
 
 ## Getting started
 
@@ -189,3 +181,11 @@ Point at a different database with `TEST_DB_URL` (defaults to `postgres://localh
 
 - [Reply Rules Guide](docs/reply-rules-guide.md) — how to customize the bot's behavior
 - [FAQ & Troubleshooting](docs/faq.md) — common issues and answers
+
+## Making it your own
+
+This is a starting point, not a finished product. Some ideas for what to build on top:
+
+- **Different approval surfaces** — swap Slack for Teams, Discord, email, or a custom web UI
+- **Multiple phone numbers** — route different numbers to different rules or channels
+- **Production hardening** — retry logic and idempotency on sends, rate limiting, proper logging and monitoring
