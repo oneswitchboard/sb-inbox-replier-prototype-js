@@ -17,6 +17,14 @@ Switchboard webhook → Hono (on Cloudflare Workers) → compliance drop → AI 
 4. The draft appears in your Slack channel with **Approve**, **Edit**, and **Ignore** buttons
 5. You tap Approve → the reply sends. That's it.
 
+## Customizing reply rules
+
+**Do this before you deploy for real.** `reply_rules.md` ships with an example persona (a dog named Lincoln running for Municipal Mousecatcher) so there's something concrete to look at — it is not meant to go live as-is. Edit `reply_rules.md` in the project root to control the bot's persona, tone, and guardrails: who it is, what facts it can share, and what's off-limits. If you skip this step, every draft you're asked to approve will confidently be written as Lincoln the mousecatcher-candidate dog — easy to catch since nothing sends without your approval, but a sign you forgot this step.
+
+You'll need your own fork of this repo to actually save and deploy these edits — see "Fork this repo" under [Deploy to Cloudflare Workers → 1. Fork, install, and log in](#1-fork-install-and-log-in) below.
+
+See the [Reply Rules Guide](docs/reply-rules-guide.md) for a full walkthrough and examples.
+
 ## Getting started
 
 This branch deploys straight to [Cloudflare Workers](https://workers.cloudflare.com) — the app runs as a [Hono](https://hono.dev) Worker instead of Express (Workers isn't Node.js), and drafts persist in [D1](https://developers.cloudflare.com/d1/) (Cloudflare's managed SQLite) instead of a local file. **No code changes needed** — just a couple of `wrangler` commands and some secrets.
@@ -30,10 +38,14 @@ This branch deploys straight to [Cloudflare Workers](https://workers.cloudflare.
 - A [Cloudflare](https://dash.cloudflare.com/sign-up) account (free tier works — Workers gives 100k requests/day free)
 - A Slack workspace
 
-### 1. Install and log in
+### 1. Fork, install, and log in
+
+**Fork this repo** on GitHub (top-right **Fork** button) — you'll need your own copy to push your own changes to (like your customized `reply_rules.md`) and to deploy from. Your fork will include this branch along with everything else.
+
+If you fork into a GitHub **organization** (not your personal account), Cloudflare's GitHub integration (if you use one) or your own CI needs separate access to that org — a personal-account authorization doesn't extend to org-owned repos.
 
 ```bash
-git clone <repo-url> && cd sb-inbox-replier-prototype-js
+git clone <your-fork-url> && cd sb-inbox-replier-prototype-js
 npm install
 npx wrangler login
 ```
@@ -112,12 +124,6 @@ In Switchboard, set your inbound message webhook to:
 ### 8. Go live
 
 Once you're happy with the test: set `SWITCHBOARD_LIVE=true` in `.env`, re-run `npx wrangler secret bulk .env`, redeploy, and approving a draft will send it for real.
-
-## Customizing reply rules
-
-**This is the most important thing to configure.** Edit `reply_rules.md` in the project root to control the bot's persona, tone, and guardrails. This is where you tell the AI who it is, what facts it can share, and what's off-limits.
-
-See the [Reply Rules Guide](docs/reply-rules-guide.md) for a full walkthrough and examples.
 
 ## Burst debouncing
 
