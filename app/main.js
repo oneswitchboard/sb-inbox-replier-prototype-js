@@ -138,8 +138,6 @@ app.post("/ignore/:pid", async (req, res) => {
   res.json(result);
 });
 
-const pendingEdits = new Map();
-
 app.post("/slack-interactions", async (req, res) => {
   const payload = JSON.parse(req.body.payload);
   if (payload.type !== "block_actions") return res.json({ ok: true });
@@ -182,7 +180,7 @@ app.post("/slack-interactions", async (req, res) => {
         text: `✏️ Reply in this thread with the replacement text for draft \`${pid}\``,
       }),
     });
-    pendingEdits.set(`slack:${messageTs}`, pid);
+    await store.setEditThread(pid, messageTs);
     return res.json({ ok: true });
   }
 
@@ -206,17 +204,14 @@ app.post("/slack-events", async (req, res) => {
   const text = (event.text ?? "").trim();
   const channel = event.channel ?? "";
   const slackUser = event.user ?? "";
-  const editKey = `slack:${threadTs}`;
 
-  if (text && pendingEdits.has(editKey)) {
-    const pid = pendingEdits.get(editKey);
-    pendingEdits.delete(editKey);
-    const p = await store.get(pid);
+  if (text && threadTs) {
+    const p = await store.getByEditThread(threadTs);
 
     if (p && p.status === "pending") {
       const result = await switchboard.send(p.sender, text);
       if (result.ok) {
-        await store.resolve(pid, "sent", slackUser);
+        await store.resolve(p.id, "sent", slackUser);
         await approval.slackResolve(channel, threadTs, "sent", slackUser);
         await fetch("https://slack.com/api/chat.postMessage", {
           method: "POST",
@@ -231,7 +226,7 @@ app.post("/slack-events", async (req, res) => {
           }),
         });
       }
-    } else {
+    } else if (p) {
       await fetch("https://slack.com/api/chat.postMessage", {
         method: "POST",
         headers: {
@@ -241,7 +236,7 @@ app.post("/slack-events", async (req, res) => {
         body: JSON.stringify({
           channel,
           thread_ts: threadTs,
-          text: `⚠️ Draft \`${pid}\` is no longer pending.`,
+          text: `⚠️ Draft \`${p.id}\` is no longer pending.`,
         }),
       });
     }

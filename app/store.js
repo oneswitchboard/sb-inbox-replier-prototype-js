@@ -26,9 +26,15 @@ export async function initDb() {
       resolved_at TIMESTAMPTZ,
       slack_channel TEXT DEFAULT '',
       slack_ts TEXT DEFAULT '',
+      edit_thread_ts TEXT DEFAULT '',
       created_at TIMESTAMPTZ DEFAULT now()
     )
   `);
+
+  // CREATE TABLE IF NOT EXISTS is a no-op against a database that already
+  // existed before this column was added — Postgres (unlike SQLite/D1)
+  // supports adding it conditionally in one statement.
+  await pool.query("ALTER TABLE pending ADD COLUMN IF NOT EXISTS edit_thread_ts TEXT DEFAULT ''");
 }
 
 // Debounces in the DB itself: if a still-pending draft from this sender was
@@ -80,6 +86,26 @@ export async function setSlackRef(pid, channel, ts) {
     [channel, ts, pid]
   );
   return get(pid);
+}
+
+// Tracks which Slack thread is waiting for replacement text after someone
+// taps "Edit" — stored in Postgres (not an in-memory map) so it's found
+// regardless of which serverless function instance handles the follow-up
+// Slack message (Vercel gives no guarantee the same instance handles both).
+export async function setEditThread(pid, threadTs) {
+  await pool.query(
+    "UPDATE pending SET edit_thread_ts = $1 WHERE id = $2",
+    [threadTs, pid]
+  );
+  return get(pid);
+}
+
+export async function getByEditThread(threadTs) {
+  const { rows: [row] } = await pool.query(
+    "SELECT * FROM pending WHERE edit_thread_ts = $1 ORDER BY created_at DESC LIMIT 1",
+    [threadTs]
+  );
+  return row ?? null;
 }
 
 export async function setDraft(pid, text) {

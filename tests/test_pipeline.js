@@ -36,7 +36,8 @@ process.env.DEBOUNCE_SECONDS = "0.2";
 
 const { app, server } = await import("../app/main.js");
 const { settings } = await import("../app/config.js");
-const { closeDb } = await import("../app/store.js");
+const store = await import("../app/store.js");
+const { closeDb } = store;
 
 // app/main.js's top-level `await store.initDb()` has already created the
 // table by the time this import resolves — truncate it so each test run
@@ -144,5 +145,30 @@ describe("pipeline", () => {
     assert.equal(pending.length, 1);
     assert.equal(pending[0].superseded, true);
     assert.equal(pending[0].inbound, "fourth message");
+  });
+
+  it("edit-thread tracking is durable (Postgres-backed, not an in-memory map)", async () => {
+    await wh("edit me please", { from_number: "+17175556666" });
+    const pending = await (await fetch(`${BASE}/pending`)).json();
+    const draft = pending.find((p) => p.sender === "+17175556666");
+    assert.ok(draft);
+
+    // Simulates the "Edit" button handler recording which Slack thread is
+    // waiting for replacement text.
+    await store.setEditThread(draft.id, "1699999999.000100");
+
+    // A lookup "in a different request" (no shared in-memory state — this
+    // is the exact scenario that broke when it was a plain JS Map, since
+    // Vercel gives no guarantee the same function instance handles this
+    // request as the one that handled the Edit tap).
+    const found = await store.getByEditThread("1699999999.000100");
+    assert.ok(found);
+    assert.equal(found.id, draft.id);
+    assert.equal(found.status, "pending");
+
+    // An unrelated thread_ts finds nothing.
+    assert.equal(await store.getByEditThread("no-such-thread"), null);
+
+    await fetch(`${BASE}/ignore/${draft.id}`, { method: "POST" });
   });
 });

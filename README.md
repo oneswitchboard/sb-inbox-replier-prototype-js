@@ -19,7 +19,7 @@ Switchboard webhook → Express (on Vercel) → compliance drop → AI draft
 
 ## Getting started
 
-This branch deploys straight to [Vercel](https://vercel.com) — Express runs as a single serverless function ([`api/index.js`](api/index.js)), and drafts persist in Postgres instead of the local SQLite file the `main` branch uses (serverless functions have no persistent disk between invocations). **No code changes needed** — just environment variables.
+This branch deploys straight to [Vercel](https://vercel.com) — Express runs as a single serverless function ([`api/index.js`](api/index.js)), and drafts persist in Postgres instead of the local SQLite file the `main` branch uses (serverless functions have no persistent disk between invocations).
 
 ## Deploy to Vercel
 
@@ -34,8 +34,8 @@ This branch deploys straight to [Vercel](https://vercel.com) — Express runs as
 ### 1. Create a Supabase Postgres database
 
 1. Go to [supabase.com](https://supabase.com) → **New project** → pick a name and a database password → **Create**
-2. Once it's up: **Project Settings → Database → Connection string**
-3. Copy the **Connection pooling** string (mode: **Transaction**) — not the direct connection. Serverless functions open a lot of short-lived connections, and the pooler is built for exactly that. It looks like:
+2. Once it's up: **Project Settings → Connect → Direct Connection String**
+3. Copy the **Connection string** (mode: **Transaction Pooler**). Serverless functions open a lot of short-lived connections, and the pooler is built for exactly that. It looks like:
    ```
    postgres://postgres.xxxx:[YOUR-PASSWORD]@aws-0-xxxx.pooler.supabase.com:6543/postgres
    ```
@@ -43,9 +43,13 @@ This branch deploys straight to [Vercel](https://vercel.com) — Express runs as
 
 ### 2. Deploy to Vercel
 
-1. Push this branch to your own GitHub repo (or fork)
-2. Go to [vercel.com/new](https://vercel.com/new) → **Import** the repo → select this branch
-3. Before deploying, add these under **Environment Variables**:
+1. Push this branch to your own GitHub repo (or fork). If your repo is under a GitHub **organization** (not your personal account), Vercel's GitHub App needs to be authorized for that org specifically — a personal-account authorization doesn't extend to org-owned repos. Check `github.com/organizations/<org>/settings/installations` for whether "Vercel" is listed there; if not, that's usually why the repo doesn't show up when importing.
+
+2. Go to [vercel.com/new](https://vercel.com/new) → **Import** the repo.
+
+3. On the configuration screen:
+   - **Framework Preset**: `Other` (this is a plain Node app, no framework/build step) — leave **Build Command**, **Output Directory**, and **Install Command** all at their defaults; nothing needs to be overridden.
+   - **Environment Variables**: fill in the values below into a `.env` file, then use the **Import .env** option on this screen to upload it — it sets every variable in one shot instead of adding them individually:
 
 ```bash
 WEBHOOK_USER=your-webhook-user
@@ -69,7 +73,16 @@ DB_URL=postgres://...                   # the Supabase pooled connection string 
 DEBOUNCE_SECONDS=30
 ```
 
-4. **Deploy**. You'll get a URL like `https://your-project.vercel.app`.
+4. Click **Deploy**.
+
+> **Branch gotcha:** the import screen doesn't reliably show a branch picker — it typically just deploys whatever your repo's default branch is (e.g. `main`), regardless of which branch you actually meant to deploy. If `main` doesn't have this code on it yet (for example, if you're deploying from a feature branch ahead of a pending PR), your first deployment will be empty/broken. To fix it:
+> 1. In the project, go to **Settings → Environments** → click the **Production** environment → **Branch Tracking** → change the branch name to the one with your code → **Save**.
+> 2. That alone won't redeploy the existing (wrong) deployment — trigger a manual one:
+>    - Open the project → **Deployments** tab (left sidebar) → **Create Deployment** button (top-right)
+>    - Choose **Branch-Based Deployment** → type in the branch name (e.g. `feature/vercel-setup`) → **Create Deployment**. (Or **Targeted Deployment** if you want an exact commit SHA instead of "latest on this branch".)
+>    - This builds and deploys the branch directly, but it lands as a **preview** deployment unless that branch is already your tracked Production branch from step 1 — if you want it live on the main `*.vercel.app` domain, open the new deployment and use **Promote to Production**.
+>
+> You'll get a URL like `https://your-project.vercel.app`.
 
 ### 3. Create a Slack bot
 
@@ -114,18 +127,6 @@ In Switchboard, set your inbound message webhook to:
 ### 6. Go live
 
 Once you're happy with the test: set `SWITCHBOARD_LIVE=true` in Vercel's env vars, redeploy, and approving a draft will send it for real.
-
-## Local development on this branch
-
-You can still run this branch on your own machine to test before deploying — same as `main`, but point `DB_URL` at a real Postgres (local, or the same Supabase instance):
-
-```bash
-npm install
-cp .env.example .env   # fill in DB_URL with a postgres:// connection string
-bash run.sh             # starts on :8080 with --watch
-```
-
-Then expose it with ngrok and point Slack/Switchboard at the ngrok URL, same as the `main` branch's local setup — see [docs/faq.md](docs/faq.md) if you hit issues.
 
 ## Customizing reply rules
 

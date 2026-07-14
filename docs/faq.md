@@ -64,6 +64,10 @@ The Claude API call failed and the bot used a generic fallback draft. Check:
 - Make sure the Switchboard credentials are valid for the environment you're targeting (local vs staging vs prod)
 - Check the server terminal for send errors
 
+### Is there a faster way to set all the Vercel env vars than one at a time?
+
+Yes — on the Environment Variables section (either during project import, or later under **Settings → Environment Variables**), use the **Import .env** option to upload your filled-in `.env` file directly. It parses every line into a separate variable in one shot instead of adding them individually.
+
 ---
 
 ## Customization
