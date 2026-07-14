@@ -48,26 +48,16 @@ This prints a `database_id`. Paste it into [`wrangler.toml`](wrangler.toml)'s `[
 
 ### 3. Set your secrets
 
-Every value below gets set the same way, one at a time (`wrangler` prompts for the value so it never touches your shell history):
+Copy `.env.example` to `.env` and fill in your real values, then upload all of them in one shot with `wrangler secret bulk` (it accepts a plain `.env`-style file — no need to set each one individually):
 
 ```bash
-npx wrangler secret put WEBHOOK_USER
-npx wrangler secret put WEBHOOK_PASSWORD
-
-npx wrangler secret put SWITCHBOARD_ACCOUNT_ID
-npx wrangler secret put SWITCHBOARD_SECRET_KEY
-npx wrangler secret put SWITCHBOARD_BASE_URL      # https://api.oneswitchboard.com
-npx wrangler secret put SWITCHBOARD_LIVE          # false — flip to true when ready to send for real
-
-npx wrangler secret put USE_LLM                   # true
-npx wrangler secret put MODEL                     # anthropic:claude-sonnet-4-6, or openai:gpt-4o, etc.
-npx wrangler secret put ANTHROPIC_API_KEY         # or OPENAI_API_KEY, matching MODEL's provider
-
-npx wrangler secret put SLACK_BOT_TOKEN
-npx wrangler secret put SLACK_CHANNEL_ID
-
-npx wrangler secret put DEBOUNCE_SECONDS          # 30
+cp .env.example .env   # fill in your real values — this file is gitignored, never committed
+npx wrangler secret bulk .env
 ```
+
+This sets `WEBHOOK_USER`, `WEBHOOK_PASSWORD`, `SWITCHBOARD_ACCOUNT_ID`, `SWITCHBOARD_SECRET_KEY`, `SWITCHBOARD_BASE_URL`, `SWITCHBOARD_LIVE`, `USE_LLM`, `MODEL`, `ANTHROPIC_API_KEY` (or `OPENAI_API_KEY`), `SLACK_BOT_TOKEN`, `SLACK_CHANNEL_ID`, and `DEBOUNCE_SECONDS` in a single request. Re-run it any time you change a value — updates are safe to re-upload.
+
+> **Note:** since this runs before you've deployed anything, `wrangler` will ask *"There doesn't seem to be a Worker called 'sb-inbox-replier'. Do you want to create a new Worker with that name and add secrets to it?"* — say yes. It creates an empty placeholder Worker to attach the secrets to; the next step deploys your actual code into that same Worker.
 
 ### 4. Deploy
 
@@ -76,6 +66,8 @@ npx wrangler deploy
 ```
 
 You'll get a URL like `https://sb-inbox-replier.<your-subdomain>.workers.dev`.
+
+> **Note:** if this is the first Worker you've ever deployed on this Cloudflare account, you'll see `You need to register a workers.dev subdomain before publishing to workers.dev`. This is a one-time, account-wide setup step — go to [dash.cloudflare.com](https://dash.cloudflare.com) → **Workers & Pages** and choose your subdomain (it's not easily changeable later, so pick something sensible). Then re-run `npx wrangler deploy`.
 
 ### 5. Create a Slack bot
 
@@ -88,7 +80,7 @@ Same as any Slack app setup, just point the URLs at your Workers deployment.
 3. Paste the contents of [`docs/slack-app-manifest.json`](docs/slack-app-manifest.json)
 4. Replace `YOUR_SERVER_URL` with your Workers domain (e.g. `sb-inbox-replier.your-subdomain.workers.dev`)
 5. **Next** → **Create** → **Install to Workspace** → **Allow**
-6. **OAuth & Permissions** → copy the **Bot User OAuth Token** (`xoxb-...`) → set it with `npx wrangler secret put SLACK_BOT_TOKEN`
+6. **OAuth & Permissions** → copy the **Bot User OAuth Token** (`xoxb-...`) → add it to `.env` as `SLACK_BOT_TOKEN` and re-run `npx wrangler secret bulk .env`
 
 **Option B — Manual setup:**
 
@@ -103,7 +95,7 @@ Same as any Slack app setup, just point the URLs at your Workers deployment.
 
 6. In Slack, invite the bot to your channel: `/invite @Reply Desk`
 7. Get your **channel ID**: right-click the channel name → **View channel details** → copy the ID at the bottom
-8. Set `SLACK_BOT_TOKEN` and `SLACK_CHANNEL_ID` (`npx wrangler secret put ...`), then redeploy (`npx wrangler deploy`) so the Worker picks them up
+8. Add `SLACK_BOT_TOKEN` and `SLACK_CHANNEL_ID` to `.env`, re-run `npx wrangler secret bulk .env`, then redeploy (`npx wrangler deploy`) so the Worker picks them up
 
 ### 6. Configure Switchboard inbound webhook
 
@@ -119,7 +111,7 @@ In Switchboard, set your inbound message webhook to:
 
 ### 8. Go live
 
-Once you're happy with the test: `npx wrangler secret put SWITCHBOARD_LIVE` and enter `true`, redeploy, and approving a draft will send it for real.
+Once you're happy with the test: set `SWITCHBOARD_LIVE=true` in `.env`, re-run `npx wrangler secret bulk .env`, redeploy, and approving a draft will send it for real.
 
 ## Local development on this branch
 
@@ -141,11 +133,7 @@ See the [Reply Rules Guide](docs/reply-rules-guide.md) for a full walkthrough an
 
 If someone sends a few texts in quick succession (e.g. "Hi" then "Are you open?" a few seconds apart), those get folded into a single draft instead of one draft per message — no extra setup or services required. It works by checking, on each inbound message, whether there's already a still-pending (unapproved) draft from that sender younger than `DEBOUNCE_SECONDS`; if so, the new text is appended and the draft is regenerated in place (same Slack message, updated). If not — either there's no pending draft, or the last one has aged past the window — it starts a fresh draft as usual.
 
-Tune the window with the `DEBOUNCE_SECONDS` secret (defaults to 30 — should be longer than the gaps between a real user's texts):
-
-```bash
-npx wrangler secret put DEBOUNCE_SECONDS
-```
+Tune the window with the `DEBOUNCE_SECONDS` secret (defaults to 30 — should be longer than the gaps between a real user's texts): update it in `.env` and re-run `npx wrangler secret bulk .env`, then redeploy.
 
 ## Running tests
 
@@ -186,4 +174,3 @@ This is a starting point. Some ideas for what to build on top:
 - **Different approval surfaces** — swap Slack for Teams, Discord, email, or a custom web UI
 - **Multiple phone numbers** — route different numbers to different rules or channels
 - **Production hardening** — retry logic and idempotency on sends, rate limiting, proper logging and monitoring
-- **Durable edit-thread tracking** — the "Edit" flow's in-memory map doesn't survive a request landing on a different Worker isolate; a D1-backed version would fix that if you hit it in practice

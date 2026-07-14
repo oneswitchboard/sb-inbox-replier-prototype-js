@@ -29,9 +29,18 @@ export async function initDb() {
       resolved_at TEXT,
       slack_channel TEXT DEFAULT '',
       slack_ts TEXT DEFAULT '',
+      edit_thread_ts TEXT DEFAULT '',
       created_at TEXT DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now'))
     )
   `).run();
+
+  // CREATE TABLE IF NOT EXISTS is a no-op against a D1 database that already
+  // existed before this column was added — add it if a prior deploy left it out.
+  const { results: columns } = await db.prepare("PRAGMA table_info(pending)").all();
+  if (!columns.some((c) => c.name === "edit_thread_ts")) {
+    await db.prepare("ALTER TABLE pending ADD COLUMN edit_thread_ts TEXT DEFAULT ''").run();
+  }
+
   initialized = true;
 }
 
@@ -78,6 +87,23 @@ export async function setSlackRef(pid, channel, ts) {
   await db.prepare("UPDATE pending SET slack_channel = ?, slack_ts = ? WHERE id = ?")
     .bind(channel, ts, pid).run();
   return get(pid);
+}
+
+// Tracks which Slack thread is waiting for replacement text after someone
+// taps "Edit" — stored in D1 (not an in-memory map) so it's found regardless
+// of which Worker isolate handles the follow-up Slack message.
+export async function setEditThread(pid, threadTs) {
+  await db.prepare("UPDATE pending SET edit_thread_ts = ? WHERE id = ?")
+    .bind(threadTs, pid).run();
+  return get(pid);
+}
+
+export async function getByEditThread(threadTs) {
+  const row = await db.prepare(
+    "SELECT * FROM pending WHERE edit_thread_ts = ? ORDER BY created_at DESC LIMIT 1"
+  ).bind(threadTs).first();
+  if (!row) return null;
+  return { ...row, superseded: !!row.superseded };
 }
 
 export async function setDraft(pid, text) {

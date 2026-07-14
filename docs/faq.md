@@ -32,7 +32,7 @@ Yes. Tap **Edit** in Slack — the bot opens a thread asking for your replacemen
 
 ### "401 bad webhook credentials" when testing
 
-Your Worker and Switchboard have different webhook credentials. Make sure the `WEBHOOK_USER`/`WEBHOOK_PASSWORD` secrets (`wrangler secret put`) match what Switchboard is sending — you'll need to redeploy after changing either.
+Your Worker and Switchboard have different webhook credentials. Make sure the `WEBHOOK_USER`/`WEBHOOK_PASSWORD` secrets (set via `wrangler secret bulk .env`) match what Switchboard is sending — you'll need to redeploy after changing either.
 
 ### Slack buttons don't do anything
 
@@ -107,19 +107,18 @@ Yes — all inbound messages route through the same server regardless of the `to
 
 - **Pending drafts**: D1 (Cloudflare's managed SQLite). This is the queue of drafts awaiting approval — it has to be a real database rather than a local file, since Worker invocations have no persistent disk between requests.
 - **Reply rules**: `reply_rules.md` in the project root, bundled into the Worker as text at deploy time.
-- **Credentials**: Worker secrets, set via `wrangler secret put` (or `.dev.vars` locally — never committed to git).
+- **Credentials**: Worker secrets, set via `wrangler secret bulk .env` (or `.dev.vars` locally — never committed to git).
 - **Conversation history**: fetched live from Switchboard's API each time a draft is needed. Nothing is stored locally.
 
 ### What happens if a request fails partway through?
 
 - Pending drafts already written to D1 survive — the database isn't tied to any one request's lifetime.
 - Any message that arrived during the failure won't have triggered a draft. Switchboard may retry the webhook depending on your configuration.
-- The "Edit" flow's in-memory map of "which Slack thread maps to which draft" only lives within one Worker isolate — if the follow-up message lands on a different isolate, the mapping won't be found. Rare for a low-traffic bot, but a known limitation.
+- The "Edit" flow's tracking of "which Slack thread maps to which draft" is stored in D1 (not in-memory), so it's found correctly regardless of which Worker isolate handles the follow-up message.
 
 ### Is this production-ready?
 
 It's a working prototype. If you want to take it further, you'd want:
 - Retry logic and idempotency on sends
-- A durable (D1-backed) version of the edit-thread tracking mentioned above
 - Rate limiting and cost metering
 - Proper logging and monitoring

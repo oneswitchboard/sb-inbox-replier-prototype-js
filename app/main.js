@@ -144,13 +144,6 @@ app.post("/ignore/:pid", async (c) => {
   return c.json(result);
 });
 
-// Tracks which Slack thread is waiting for replacement text after someone
-// taps "Edit". Module-level, so it only survives within one Worker isolate —
-// if Cloudflare routes the follow-up Slack message to a different isolate,
-// the mapping won't be found. Low-traffic single-org bot, so acceptable for
-// now; a durable D1-backed version would be needed for guaranteed delivery.
-const pendingEdits = new Map();
-
 app.post("/slack-interactions", async (c) => {
   const form = await c.req.parseBody();
   const payload = JSON.parse(form.payload);
@@ -193,7 +186,7 @@ app.post("/slack-interactions", async (c) => {
         text: `✏️ Reply in this thread with the replacement text for draft \`${pid}\``,
       }),
     });
-    pendingEdits.set(`slack:${messageTs}`, pid);
+    await store.setEditThread(pid, messageTs);
     return c.json({ ok: true });
   }
 
@@ -217,17 +210,14 @@ app.post("/slack-events", async (c) => {
   const text = (event.text ?? "").trim();
   const channel = event.channel ?? "";
   const slackUser = event.user ?? "";
-  const editKey = `slack:${threadTs}`;
 
-  if (text && pendingEdits.has(editKey)) {
-    const pid = pendingEdits.get(editKey);
-    pendingEdits.delete(editKey);
-    const p = await store.get(pid);
+  if (text && threadTs) {
+    const p = await store.getByEditThread(threadTs);
 
     if (p && p.status === "pending") {
       const result = await switchboard.send(p.sender, text);
       if (result.ok) {
-        await store.resolve(pid, "sent", slackUser);
+        await store.resolve(p.id, "sent", slackUser);
         await approval.slackResolve(channel, threadTs, "sent", slackUser);
         await fetch("https://slack.com/api/chat.postMessage", {
           method: "POST",
@@ -242,7 +232,7 @@ app.post("/slack-events", async (c) => {
           }),
         });
       }
-    } else {
+    } else if (p) {
       await fetch("https://slack.com/api/chat.postMessage", {
         method: "POST",
         headers: {
@@ -252,7 +242,7 @@ app.post("/slack-events", async (c) => {
         body: JSON.stringify({
           channel,
           thread_ts: threadTs,
-          text: `⚠️ Draft \`${pid}\` is no longer pending.`,
+          text: `⚠️ Draft \`${p.id}\` is no longer pending.`,
         }),
       });
     }

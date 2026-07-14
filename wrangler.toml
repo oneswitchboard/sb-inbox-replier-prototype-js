@@ -8,6 +8,22 @@ binding = "DB"
 database_name = "reply-desk"
 database_id = "REPLACE_WITH_YOUR_D1_DATABASE_ID"
 
+[observability]
+enabled = false
+head_sampling_rate = 1
+
+[observability.logs]
+enabled = true
+head_sampling_rate = 1
+persist = true
+invocation_logs = true
+
+[observability.traces]
+enabled = false
+persist = true
+head_sampling_rate = 1
+
+
 # reply_rules.md is bundled in as plain text at deploy time — edit the file
 # and redeploy, no code changes needed. Needs a wildcard glob (an exact
 # filename here silently fails to match esbuild's loader resolution).

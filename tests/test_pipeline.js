@@ -29,6 +29,7 @@ import { createFakeD1 } from "./fake-d1.js";
 register("./md-loader.mjs", import.meta.url);
 
 const { app } = await import("../app/main.js");
+const store = await import("../app/store.js");
 
 // Force safe values regardless of a developer's real .dev.vars, so tests
 // never hit a live Switchboard account or post real messages into a real
@@ -142,5 +143,30 @@ describe("pipeline", () => {
     assert.equal(pending.length, 1);
     assert.equal(pending[0].superseded, true);
     assert.equal(pending[0].inbound, "fourth message");
+  });
+
+  it("edit-thread tracking is durable (D1-backed, not an in-memory map)", async () => {
+    await wh("edit me please", { from_number: "+17175556666" });
+    const pending = await getPending();
+    const draft = pending.find((p) => p.sender === "+17175556666");
+    assert.ok(draft);
+
+    // Simulates the "Edit" button handler recording which Slack thread is
+    // waiting for replacement text.
+    await store.setEditThread(draft.id, "1699999999.000100");
+
+    // A lookup "in a different request" (no shared in-memory state — this
+    // is the exact scenario that broke when it was a plain JS Map, since a
+    // Worker isolate handling this request isn't guaranteed to be the same
+    // one that handled the Edit tap).
+    const found = await store.getByEditThread("1699999999.000100");
+    assert.ok(found);
+    assert.equal(found.id, draft.id);
+    assert.equal(found.status, "pending");
+
+    // An unrelated thread_ts finds nothing.
+    assert.equal(await store.getByEditThread("no-such-thread"), null);
+
+    await app.request(`/ignore/${draft.id}`, { method: "POST" }, ENV);
   });
 });
