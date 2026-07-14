@@ -6,7 +6,7 @@ compatibility_flags = ["nodejs_compat"]
 [[d1_databases]]
 binding = "DB"
 database_name = "reply-desk"
-database_id = "REPLACE_WITH_YOUR_D1_DATABASE_ID"
+database_id = "941e9673-e4d7-4bb1-8ffd-8db14d636030"
 
 [observability]
 enabled = false

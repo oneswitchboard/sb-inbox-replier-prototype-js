@@ -113,16 +113,6 @@ In Switchboard, set your inbound message webhook to:
 
 Once you're happy with the test: set `SWITCHBOARD_LIVE=true` in `.env`, re-run `npx wrangler secret bulk .env`, redeploy, and approving a draft will send it for real.
 
-## Local development on this branch
-
-```bash
-npm install
-cp .env.example .dev.vars   # wrangler reads .dev.vars automatically for local secrets
-bash run.sh                  # runs `wrangler dev` with a local D1 instance (Miniflare)
-```
-
-Then expose it with ngrok and point Slack/Switchboard at the ngrok URL, same idea as the other branches — see [docs/faq.md](docs/faq.md) if you hit issues. Local dev doesn't touch your real D1 database or need a real `database_id`.
-
 ## Customizing reply rules
 
 **This is the most important thing to configure.** Edit `reply_rules.md` in the project root to control the bot's persona, tone, and guardrails. This is where you tell the AI who it is, what facts it can share, and what's off-limits.
