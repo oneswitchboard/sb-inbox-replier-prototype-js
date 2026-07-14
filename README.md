@@ -29,6 +29,8 @@ See the [Reply Rules Guide](docs/reply-rules-guide.md) for a full walkthrough an
 
 This prototype is designed to run locally on your own machine, using ngrok to expose it to Switchboard and Slack. Follow the setup below.
 
+Want to deploy to the cloud instead? Check out the [`deploy/vercel`](../../tree/deploy/vercel) or [`deploy/cloudflare`](../../tree/deploy/cloudflare) branches — same core logic, adapted for Vercel (Postgres) or Cloudflare Workers (D1) respectively.
+
 ## Local setup
 
 ### Prerequisites
