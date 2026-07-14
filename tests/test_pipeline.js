@@ -29,14 +29,14 @@ process.env.SLACK_CHANNEL_ID = "";
 process.env.USE_LLM = "false";
 process.env.PORT = "0";
 process.env.DEBOUNCE_SECONDS = "0.2";
+process.env.WEBHOOK_USER = "testuser";
+process.env.WEBHOOK_PASSWORD = "testpass";
 
 const { app, server } = await import("../app/main.js");
-const { settings } = await import("../app/config.js");
 
 const BASE = `http://127.0.0.1:${server.address().port}`;
-const AUTH = Buffer.from(
-  `${settings.webhookUser}:${settings.webhookPassword}`
-).toString("base64");
+// Must match WEBHOOK_USER / WEBHOOK_PASSWORD forced above.
+const AUTH = Buffer.from("testuser:testpass").toString("base64");
 
 async function wh(text, overrides = {}) {
   const obj = {
